@@ -81,3 +81,4 @@ npm run lint    # ESLint checks
 - [Production Deployment Guide](docs/DEPLOYMENT_GUIDE.md)
 - [Testing Strategy & QA Matrix](docs/TESTING_STRATEGY.md)
 - [Product Case Study](docs/CASE_STUDY.md)
+- [Brand & Logo Specification](docs/BRANDING.md)

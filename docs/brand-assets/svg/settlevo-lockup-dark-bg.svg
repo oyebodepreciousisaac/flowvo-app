@@ -1,0 +1,24 @@
+<svg width="880" height="192" viewBox="0 0 220 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="seal-bg" x1="4" y1="5" x2="42" y2="43" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1E7A6A"/>
+      <stop offset="100%" stop-color="#083830"/>
+    </linearGradient>
+    <linearGradient id="seal-chk" x1="14.5" y1="34.7" x2="43.5" y2="10.3" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#34D399"/>
+      <stop offset="100%" stop-color="#A7F3D0"/>
+    </linearGradient>
+    <mask id="seal-mask">
+      <rect x="0" y="0" width="48" height="48" fill="white"/>
+      <path d="M37.2 17.3L46 7.5" stroke="black" stroke-width="8.2" stroke-linecap="round"/>
+    </mask>
+  </defs>
+  <g mask="url(#seal-mask)">
+    <rect x="4" y="5" width="38" height="38" rx="11" fill="url(#seal-bg)"/>
+    <rect x="4.7" y="5.7" width="36.6" height="36.6" rx="10.3" stroke="#34D399" stroke-opacity="0.45" stroke-width="1.2"/>
+  </g>
+  <path d="M29.5 13.5H20C16.8 13.5 14.5 15.5 14.5 18.1C14.5 20.7 16.8 22.5 20 22.5H23.5" stroke="#FFFFFF" stroke-width="4.1" stroke-linecap="round"/>
+  <path d="M14.5 28L21.5 34.7L43.5 10.3" stroke="url(#seal-chk)" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="56" y="27" font-family="Inter, 'Segoe UI', system-ui, -apple-system, sans-serif" font-weight="700" font-size="22" letter-spacing="-0.75" fill="#FFFFFF">Settlevo</text>
+  <text x="56" y="39" font-family="Inter, 'Segoe UI', system-ui, -apple-system, sans-serif" font-weight="600" font-size="9" letter-spacing="0.8" fill="#A7F3D0" fill-opacity="0.82">ORDER-TO-PAYMENT OS</text>
+</svg>

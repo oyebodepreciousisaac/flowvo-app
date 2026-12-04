@@ -82,9 +82,11 @@ export function BusinessProfileForm({ initialBusiness, appOrigin = "" }: Busines
 
   useEffect(() => {
     const syncFromHash = () => {
-      const hash = window.location.hash.replace("#", "") as SectionKey;
-      if (["identity", "catalog", "payments", "booking", "automation"].includes(hash)) {
-        setOpenSection(hash);
+      const hash = window.location.hash.replace("#", "") as SectionKey | "logo";
+      if (hash === "logo") {
+        setOpenSection("identity");
+      } else if (["identity", "catalog", "payments", "booking", "automation"].includes(hash)) {
+        setOpenSection(hash as SectionKey);
       }
     };
     const timerId = window.setTimeout(syncFromHash, 0);
@@ -140,16 +142,50 @@ export function BusinessProfileForm({ initialBusiness, appOrigin = "" }: Busines
     )
   );
 
-  // Direct Logo File Upload
+  // Direct Logo File Upload + Auto-Save
   const [logoUploading, setLogoUploading] = useState(false);
   const [logoUploadError, setLogoUploadError] = useState<string | null>(null);
   const [logoUploadSuccess, setLogoUploadSuccess] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  const persistLogo = async (nextLogoUrl: string) => {
+    const safeName = name.trim() || initialBusiness.name;
+    const safeEmail = email.trim() || initialBusiness.email;
+    if (safeName.length < 2 || !safeEmail.includes("@")) {
+      setLogoUploadSuccess("Logo ready — complete Business Name & Email and tap Save Changes.");
+      return;
+    }
+
+    try {
+      const res = await fetch("/api/business/profile", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: safeName,
+          email: safeEmail,
+          logoUrl: nextLogoUrl.trim() || null,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setLogoUploadError(data.fields?.logoUrl?.[0] || data.error || "Could not save logo.");
+        return;
+      }
+      setLogoUploadSuccess(
+        nextLogoUrl
+          ? "Logo saved — live across your workspace, quotes, and invoices."
+          : "Logo removed."
+      );
+      router.refresh();
+    } catch {
+      setLogoUploadSuccess("Logo ready — tap Save Changes below to apply.");
+    }
+  };
+
   const processLogoFile = (file: File) => {
     if (!file) return;
     if (!file.type.startsWith("image/")) {
-      setLogoUploadError("Please select an image file (PNG, JPG, SVG, or WebP).");
+      setLogoUploadError("Please select an image file (PNG, JPG, or WebP).");
       return;
     }
     if (file.size > 8 * 1024 * 1024) {
@@ -162,24 +198,15 @@ export function BusinessProfileForm({ initialBusiness, appOrigin = "" }: Busines
     setLogoUploadSuccess(null);
 
     if (file.type === "image/svg+xml") {
-      const reader = new FileReader();
-      reader.onload = (e) => {
-        setLogoUrl(e.target?.result as string);
-        setLogoUploading(false);
-        setLogoUploadSuccess("Logo ready — tap Save Changes below.");
-      };
-      reader.onerror = () => {
-        setLogoUploadError("Failed to read SVG file.");
-        setLogoUploading(false);
-      };
-      reader.readAsDataURL(file);
+      setLogoUploadError("Please upload a PNG, JPG, or WebP logo image (SVG is blocked for security).");
+      setLogoUploading(false);
       return;
     }
 
     const reader = new FileReader();
     reader.onload = (e) => {
       const img = new Image();
-      img.onload = () => {
+      img.onload = async () => {
         const maxDim = 500;
         let width = img.width;
         let height = img.height;
@@ -196,27 +223,38 @@ export function BusinessProfileForm({ initialBusiness, appOrigin = "" }: Busines
         canvas.width = width;
         canvas.height = height;
         const ctx = canvas.getContext("2d");
+        let dataUrl: string;
         if (!ctx) {
-          setLogoUrl(e.target?.result as string);
-          setLogoUploading(false);
-          return;
-        }
-        ctx.drawImage(img, 0, 0, width, height);
-        let dataUrl = canvas.toDataURL("image/webp", 0.92);
-        if (!dataUrl.startsWith("data:image/webp")) {
-          dataUrl = canvas.toDataURL("image/png");
+          dataUrl = e.target?.result as string;
+        } else {
+          ctx.drawImage(img, 0, 0, width, height);
+          dataUrl = canvas.toDataURL("image/webp", 0.92);
+          if (!dataUrl.startsWith("data:image/webp")) {
+            dataUrl = canvas.toDataURL("image/png");
+          }
         }
         setLogoUrl(dataUrl);
+        await persistLogo(dataUrl);
         setLogoUploading(false);
-        setLogoUploadSuccess("Logo ready — tap Save Changes below.");
+        if (fileInputRef.current) fileInputRef.current.value = "";
       };
       img.onerror = () => {
         setLogoUploadError("Could not process image.");
         setLogoUploading(false);
+        if (fileInputRef.current) fileInputRef.current.value = "";
       };
       img.src = e.target?.result as string;
     };
     reader.readAsDataURL(file);
+  };
+
+  const handleRemoveLogo = async () => {
+    setLogoUploading(true);
+    setLogoUploadError(null);
+    setLogoUploadSuccess(null);
+    setLogoUrl("");
+    await persistLogo("");
+    setLogoUploading(false);
   };
 
   // Payments & Bank Details
@@ -602,15 +640,23 @@ export function BusinessProfileForm({ initialBusiness, appOrigin = "" }: Busines
           aria-expanded={openSection === "identity"}
         >
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-lg bg-[var(--color-primary-subtle)] text-[var(--color-primary)] flex items-center justify-center shrink-0">
-              <Building2 className="w-4 h-4" />
-            </div>
+            {logoUrl ? (
+              <img
+                src={logoUrl}
+                alt={name}
+                className="w-9 h-9 rounded-lg object-contain border border-[var(--color-border)] bg-white p-0.5 shrink-0"
+              />
+            ) : (
+              <div className="w-9 h-9 rounded-lg bg-[var(--color-primary-subtle)] text-[var(--color-primary)] flex items-center justify-center shrink-0">
+                <Building2 className="w-4 h-4" />
+              </div>
+            )}
             <div className="min-w-0">
               <h2 className="text-sm font-bold text-[var(--color-text)]">
-                Business Identity &amp; Type
+                Business Logo, Identity &amp; Type
               </h2>
               <p className="text-xs text-[var(--color-text-muted)] truncate">
-                {name} · {activeCatConfig.shortName} · &ldquo;{workLabel}&rdquo;
+                {name} · {logoUrl ? "Logo uploaded" : "Add your logo"} · {activeCatConfig.shortName}
               </p>
             </div>
           </div>
@@ -623,6 +669,75 @@ export function BusinessProfileForm({ initialBusiness, appOrigin = "" }: Busines
 
         {openSection === "identity" && (
           <div className="px-4 sm:px-6 pb-6 pt-4 border-t border-[var(--color-border)] space-y-5">
+            {/* Business Logo Upload (Primary Position) */}
+            <div
+              id="logo"
+              className="p-3.5 sm:p-4 rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface-muted)]/40 space-y-2.5"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <label className="block text-xs font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider">
+                  Your Business Logo
+                </label>
+                <span className="text-[11px] text-[var(--color-text-muted)]">PNG, JPG, or WebP</span>
+              </div>
+              <p className="text-[11px] text-[var(--color-text-muted)]">
+                Appears in your app header and on your public enquiry link, quotes, invoices, and printable receipts.
+              </p>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) processLogoFile(file);
+                }}
+              />
+              <div className="flex items-center gap-3.5 pt-0.5">
+                {logoUrl ? (
+                  <img
+                    src={logoUrl}
+                    alt="Business logo"
+                    className="w-14 h-14 rounded-xl object-contain border border-[var(--color-border)] bg-white p-1 shrink-0 shadow-2xs"
+                  />
+                ) : (
+                  <div className="w-14 h-14 rounded-xl bg-[var(--color-primary-subtle)] text-[var(--color-primary)] border border-[var(--color-border)] flex items-center justify-center font-bold text-base shrink-0">
+                    {name.slice(0, 2).toUpperCase()}
+                  </div>
+                )}
+                <div className="flex-1 min-w-0 flex flex-col gap-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={logoUploading}
+                      onClick={() => fileInputRef.current?.click()}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[var(--radius-md)] text-xs font-semibold bg-[var(--color-primary)] text-white hover:bg-[var(--color-primary-hover)] transition-colors cursor-pointer disabled:opacity-60"
+                    >
+                      <UploadCloud className="w-3.5 h-3.5" />
+                      <span>{logoUploading ? "Saving logo..." : logoUrl ? "Change Logo" : "Upload Logo"}</span>
+                    </button>
+                    {logoUrl && (
+                      <button
+                        type="button"
+                        disabled={logoUploading}
+                        onClick={handleRemoveLogo}
+                        className="inline-flex items-center gap-1 px-2.5 py-2 rounded-[var(--radius-md)] text-xs font-semibold text-[var(--color-error)] hover:bg-red-50 cursor-pointer disabled:opacity-60"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Remove</span>
+                      </button>
+                    )}
+                  </div>
+                  {logoUploadSuccess && (
+                    <span className="text-[11px] text-emerald-600 font-medium">{logoUploadSuccess}</span>
+                  )}
+                  {logoUploadError && (
+                    <span className="text-[11px] text-[var(--color-error)] font-medium">{logoUploadError}</span>
+                  )}
+                </div>
+              </div>
+            </div>
+
             {/* Business Category Picker */}
             <div className="space-y-2">
               <label className="block text-xs font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider">
@@ -768,66 +883,6 @@ export function BusinessProfileForm({ initialBusiness, appOrigin = "" }: Busines
                 placeholder="Studio, workshop, or city address shown on invoices"
                 className="w-full h-10 px-3 text-sm rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text)]"
               />
-            </div>
-
-            {/* Logo Upload */}
-            <div className="space-y-2">
-              <label className="block text-xs font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider">
-                Business Logo
-              </label>
-              <p className="text-[11px] text-[var(--color-text-muted)]">
-                Your logo swaps in next to the Settlevo app name in the header and shows on all quotes, invoices, and customer links.
-              </p>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/png,image/jpeg,image/webp,image/svg+xml"
-                className="hidden"
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (file) processLogoFile(file);
-                }}
-              />
-              <div className="flex items-center gap-3 p-3 rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface-muted)]/40">
-                {logoUrl ? (
-                  <img
-                    src={logoUrl}
-                    alt="Business logo"
-                    className="w-12 h-12 rounded-lg object-contain border border-[var(--color-border)] bg-white p-1 shrink-0"
-                  />
-                ) : (
-                  <div className="w-12 h-12 rounded-lg bg-[var(--color-primary-subtle)] text-[var(--color-primary)] flex items-center justify-center font-bold text-sm shrink-0">
-                    {name.slice(0, 2).toUpperCase()}
-                  </div>
-                )}
-                <div className="flex-1 min-w-0 flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={logoUploading}
-                    onClick={() => fileInputRef.current?.click()}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[var(--radius-md)] text-xs font-semibold bg-[var(--color-primary-subtle)] text-[var(--color-primary)] hover:bg-[var(--color-primary)] hover:text-white transition-colors cursor-pointer"
-                  >
-                    <UploadCloud className="w-3.5 h-3.5" />
-                    <span>{logoUploading ? "Processing..." : logoUrl ? "Change Logo" : "Upload Logo"}</span>
-                  </button>
-                  {logoUrl && (
-                    <button
-                      type="button"
-                      onClick={() => setLogoUrl("")}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[var(--radius-md)] text-xs font-semibold text-[var(--color-error)] hover:bg-red-50 cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      <span>Remove</span>
-                    </button>
-                  )}
-                  {logoUploadSuccess && (
-                    <span className="text-[11px] text-emerald-600">{logoUploadSuccess}</span>
-                  )}
-                  {logoUploadError && (
-                    <span className="text-[11px] text-[var(--color-error)]">{logoUploadError}</span>
-                  )}
-                </div>
-              </div>
             </div>
 
             <div className="pt-2 flex justify-end">

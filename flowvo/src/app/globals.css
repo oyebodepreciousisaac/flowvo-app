@@ -24,6 +24,10 @@
   --color-primary-active: #0F4840;
   --color-primary-subtle: #E8F5F2;
 
+  /* Settlevo locked logo tokens (light surface) */
+  --settlevo-chk-end: #059669;
+  --settlevo-rim-opacity: 0;
+
   /* Status colours — 6-tier semantic system (research-backed, see docs/14-IMPROVEMENT-BACKLOG.md) */
   /* Blue  — NEW, SCHEDULED  (informational — not started yet) */
   --color-status-blue: #DBEAFE;
@@ -144,6 +148,10 @@ body {
     --color-primary-active: #1ab896;
     --color-primary-subtle: #0d2e28;
 
+    /* Settlevo locked logo tokens (dark surface) */
+    --settlevo-chk-end: #A7F3D0;
+    --settlevo-rim-opacity: 0.45;
+
     /* Status — dark-mode friendly versions */
     --color-status-blue: #1e3a5f;
     --color-status-blue-text: #60a5fa;
@@ -198,6 +206,8 @@ body {
   --color-primary-hover: #2de3b8;
   --color-primary-active: #1ab896;
   --color-primary-subtle: #0d2e28;
+  --settlevo-chk-end: #A7F3D0;
+  --settlevo-rim-opacity: 0.45;
   --color-status-blue: #1e3a5f;
   --color-status-blue-text: #60a5fa;
   --color-status-amber: #3d2e00;

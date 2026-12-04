@@ -1,0 +1,11 @@
+<svg width="512" height="512" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <mask id="seal-mono-dark">
+      <rect x="0" y="0" width="48" height="48" fill="white"/>
+      <path d="M29.5 13.5H20C16.8 13.5 14.5 15.5 14.5 18.1C14.5 20.7 16.8 22.5 20 22.5H23.5" stroke="black" stroke-width="4.2" stroke-linecap="round"/>
+      <path d="M14.5 28L21.5 34.7L43.5 10.3" stroke="black" stroke-width="8.2" stroke-linecap="round" stroke-linejoin="round"/>
+    </mask>
+  </defs>
+  <rect x="4" y="5" width="38" height="38" rx="11" fill="#111827" mask="url(#seal-mono-dark)"/>
+  <path d="M14.5 28L21.5 34.7L43.5 10.3" stroke="#111827" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
