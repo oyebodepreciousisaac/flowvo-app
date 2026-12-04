@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useSyncExternalStore } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -19,7 +19,7 @@ import { ThemeToggle } from "@/components/layout/ThemeToggle";
 import { NotificationBell } from "@/components/layout/NotificationBell";
 import { SettlevoLogo } from "@/components/brand/SettlevoLogo";
 import { MobileInstallPrompt } from "@/components/pwa/MobileInstallPrompt";
-import { triggerNativeInstall } from "@/lib/pwa";
+import { isPwaInstalled, triggerNativeInstall } from "@/lib/pwa";
 
 interface AppShellProps {
   children: React.ReactNode;
@@ -30,21 +30,38 @@ interface AppShellProps {
       name: string;
       slug: string;
       logoUrl?: string | null;
+      workLabel?: string | null;
     } | null;
   } | null;
 }
 
-const NAV_ITEMS = [
-  { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
-  { href: "/leads", label: "Leads", icon: Users },
-  { href: "/quotes", label: "Quotes", icon: FileText },
-  { href: "/jobs", label: "Jobs", icon: Briefcase },
-  { href: "/invoices", label: "Invoices", icon: Receipt },
-  { href: "/settings", label: "Settings", icon: Settings },
-];
+function subscribeInstallEvent(callback: () => void) {
+  window.addEventListener("settlevo:pwa-installed", callback);
+  return () => window.removeEventListener("settlevo:pwa-installed", callback);
+}
 
 export function AppShell({ children, user }: AppShellProps) {
   const pathname = usePathname();
+  const installed = useSyncExternalStore(
+    subscribeInstallEvent,
+    isPwaInstalled,
+    () => false
+  );
+
+  const workLabel = user?.business?.workLabel || "Orders & Jobs";
+  const workShortLabel =
+    workLabel.toLowerCase() === "orders & jobs"
+      ? "Work"
+      : workLabel.split(" ")[0].slice(0, 10);
+
+  const navItems = [
+    { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
+    { href: "/leads", label: "Requests", icon: Users },
+    { href: "/quotes", label: "Quotes", icon: FileText },
+    { href: "/jobs", label: workLabel, icon: Briefcase },
+    { href: "/invoices", label: "Invoices", icon: Receipt },
+    { href: "/settings", label: "Settings", icon: Settings },
+  ];
 
   const handleInstallClick = async () => {
     const result = await triggerNativeInstall();
@@ -84,7 +101,7 @@ export function AppShell({ children, user }: AppShellProps) {
 
             {/* Navigation Links */}
             <nav className="flex flex-col gap-1">
-              {NAV_ITEMS.map((item) => {
+              {navItems.map((item) => {
                 const Icon = item.icon;
                 const isActive = pathname === item.href || pathname?.startsWith(`${item.href}/`);
                 return (
@@ -98,7 +115,7 @@ export function AppShell({ children, user }: AppShellProps) {
                     }`}
                   >
                     <Icon className={`w-4 h-4 shrink-0 ${isActive ? "text-[var(--color-primary)]" : "text-[var(--color-text-muted)]"}`} />
-                    <span>{item.label}</span>
+                    <span className="truncate">{item.label}</span>
                   </Link>
                 );
               })}
@@ -107,20 +124,22 @@ export function AppShell({ children, user }: AppShellProps) {
 
           {/* Bottom Sidebar: Native App Install Action & User profile */}
           <div className="flex flex-col gap-3">
-            <button
-              type="button"
-              onClick={handleInstallClick}
-              className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold bg-[var(--color-primary-subtle)] text-[var(--color-primary)] hover:bg-[var(--color-primary)] hover:text-white transition-all cursor-pointer shadow-2xs group"
-              title="Install Settlevo App"
-            >
-              <div className="flex items-center gap-2">
-                <Smartphone className="w-4 h-4 shrink-0 text-[var(--color-primary)] group-hover:text-white transition-colors" />
-                <span>Install App</span>
-              </div>
-              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-white dark:bg-neutral-800 text-[var(--color-primary)] group-hover:bg-white/20 group-hover:text-white">
-                PWA
-              </span>
-            </button>
+            {!installed && (
+              <button
+                type="button"
+                onClick={handleInstallClick}
+                className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold bg-[var(--color-primary-subtle)] text-[var(--color-primary)] hover:bg-[var(--color-primary)] hover:text-white transition-all cursor-pointer shadow-2xs group"
+                title="Install Settlevo App"
+              >
+                <div className="flex items-center gap-2">
+                  <Smartphone className="w-4 h-4 shrink-0 text-[var(--color-primary)] group-hover:text-white transition-colors" />
+                  <span>Install App</span>
+                </div>
+                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-white dark:bg-neutral-800 text-[var(--color-primary)] group-hover:bg-white/20 group-hover:text-white">
+                  PWA
+                </span>
+              </button>
+            )}
 
             {/* User profile & logout */}
             <div className="border-t border-[var(--color-border)] pt-3 flex flex-col gap-2">
@@ -169,16 +188,17 @@ export function AppShell({ children, user }: AppShellProps) {
               </div>
             </Link>
             <div className="flex items-center gap-1 shrink-0">
-              <button
-                type="button"
-                onClick={handleInstallClick}
-                className="p-1.5 rounded-full text-[var(--color-text-secondary)] hover:text-[var(--color-primary)] hover:bg-[var(--color-surface-muted)] transition-colors cursor-pointer"
-                title="Install App"
-                aria-label="Install App"
-              >
-                <Smartphone className="w-4 h-4" />
-              </button>
-              <LiveStatusBadge />
+              {!installed && (
+                <button
+                  type="button"
+                  onClick={handleInstallClick}
+                  className="p-2 rounded-full text-[var(--color-text-secondary)] hover:text-[var(--color-primary)] hover:bg-[var(--color-surface-muted)] transition-colors cursor-pointer"
+                  title="Install App"
+                  aria-label="Install App"
+                >
+                  <Smartphone className="w-4 h-4" />
+                </button>
+              )}
               <NotificationBell />
               <ThemeToggle />
               <Link
@@ -208,16 +228,6 @@ export function AppShell({ children, user }: AppShellProps) {
               </span>
             </div>
             <div className="flex items-center gap-3">
-              <button
-                type="button"
-                onClick={handleInstallClick}
-                className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-full border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text)] hover:border-[var(--color-primary)] hover:text-[var(--color-primary)] transition-all cursor-pointer shadow-2xs"
-                title="Install Settlevo application"
-              >
-                <Smartphone className="w-3.5 h-3.5 text-[var(--color-primary)]" />
-                <span>Install App</span>
-              </button>
-
               <NotificationBell />
               <ThemeToggle />
               <LiveStatusBadge />
@@ -229,11 +239,11 @@ export function AppShell({ children, user }: AppShellProps) {
             {children}
           </main>
 
-          {/* Mobile Bottom Tab Bar (Height: 60px) - Direct 5-Stage Access with safe-area spacing */}
-          <nav className="md:hidden fixed bottom-0 left-0 right-0 h-[60px] pb-[env(safe-area-inset-bottom,0px)] bg-[var(--color-surface)] border-t border-[var(--color-border)] flex items-center justify-around px-1 z-30 shadow-lg">
+          {/* Mobile Bottom Tab Bar - Direct 5-Stage Access with safe-area spacing */}
+          <nav className="md:hidden fixed bottom-0 left-0 right-0 min-h-[60px] pb-[env(safe-area-inset-bottom,0px)] bg-[var(--color-surface)] border-t border-[var(--color-border)] flex items-center justify-around px-1 pt-1 z-30 shadow-lg">
             <Link
               href="/dashboard"
-              className={`flex flex-col items-center justify-center flex-1 py-1 gap-1 transition-colors ${
+              className={`flex flex-col items-center justify-center flex-1 py-1.5 gap-1 transition-colors ${
                 pathname === "/dashboard" ? "text-[var(--color-primary)] font-semibold" : "text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
               }`}
             >
@@ -242,16 +252,16 @@ export function AppShell({ children, user }: AppShellProps) {
             </Link>
             <Link
               href="/leads"
-              className={`flex flex-col items-center justify-center flex-1 py-1 gap-1 transition-colors ${
+              className={`flex flex-col items-center justify-center flex-1 py-1.5 gap-1 transition-colors ${
                 pathname?.startsWith("/leads") ? "text-[var(--color-primary)] font-semibold" : "text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
               }`}
             >
               <Users className="w-4 h-4" />
-              <span className="text-[10px]">Leads</span>
+              <span className="text-[10px]">Requests</span>
             </Link>
             <Link
               href="/quotes"
-              className={`flex flex-col items-center justify-center flex-1 py-1 gap-1 transition-colors ${
+              className={`flex flex-col items-center justify-center flex-1 py-1.5 gap-1 transition-colors ${
                 pathname?.startsWith("/quotes") ? "text-[var(--color-primary)] font-semibold" : "text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
               }`}
             >
@@ -260,16 +270,16 @@ export function AppShell({ children, user }: AppShellProps) {
             </Link>
             <Link
               href="/jobs"
-              className={`flex flex-col items-center justify-center flex-1 py-1 gap-1 transition-colors ${
+              className={`flex flex-col items-center justify-center flex-1 py-1.5 gap-1 transition-colors ${
                 pathname?.startsWith("/jobs") ? "text-[var(--color-primary)] font-semibold" : "text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
               }`}
             >
               <Briefcase className="w-4 h-4" />
-              <span className="text-[10px]">Jobs</span>
+              <span className="text-[10px] truncate max-w-[64px]">{workShortLabel}</span>
             </Link>
             <Link
               href="/invoices"
-              className={`flex flex-col items-center justify-center flex-1 py-1 gap-1 transition-colors ${
+              className={`flex flex-col items-center justify-center flex-1 py-1.5 gap-1 transition-colors ${
                 pathname?.startsWith("/invoices") ? "text-[var(--color-primary)] font-semibold" : "text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
               }`}
             >

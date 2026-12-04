@@ -5,19 +5,25 @@ import { getCurrentSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { isSameOrigin } from "@/lib/security";
 import { formatAmount } from "@/lib/currency";
+import { computeQuoteTotals } from "@/lib/quote-pricing";
 
 const lineItemSchema = z.object({
   id: z.string().optional(),
   description: z.string().min(1, "Description is required").max(500, "Description must be 500 characters or less"),
   quantity: z.number().min(0.01, "Quantity must be greater than zero"),
   unitPricePence: z.number().int().min(0, "Unit price must be non-negative"),
-  lineTotalPence: z.number().int().min(0, "Line total must be non-negative"),
+  lineTotalPence: z.number().int().min(0, "Line total must be non-negative").optional(),
 });
 
 const createQuoteSchema = z.object({
   leadId: z.string().min(1, "Lead ID is required"),
   currency: z.string().optional(),
   lineItems: z.array(lineItemSchema).min(1, "At least one line item is required"),
+  discountPence: z.number().int().min(0).optional().default(0),
+  taxRateBps: z.number().int().min(0).max(10000).optional().default(0),
+  deliveryFeePence: z.number().int().min(0).optional().default(0),
+  notes: z.string().trim().max(1500).optional().nullable(),
+  billingMode: z.enum(["ON_ACCEPT", "ON_COMPLETE"]).optional(),
 });
 
 export async function POST(request: NextRequest) {
@@ -45,7 +51,16 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const { leadId, lineItems, currency: inputCurrency } = result.data;
+  const {
+    leadId,
+    lineItems,
+    currency: inputCurrency,
+    discountPence,
+    taxRateBps,
+    deliveryFeePence,
+    notes,
+    billingMode: inputBillingMode,
+  } = result.data;
 
   // Validate lead belongs to user's business
   const [lead, business] = await Promise.all([
@@ -57,7 +72,7 @@ export async function POST(request: NextRequest) {
     }),
     prisma.business.findUnique({
       where: { id: session.user.businessId },
-      select: { currency: true },
+      select: { currency: true, defaultBillingMode: true },
     }),
   ]);
 
@@ -66,10 +81,14 @@ export async function POST(request: NextRequest) {
   }
 
   const quoteCurrency = (inputCurrency || business?.currency || "NGN").toUpperCase();
+  const billingMode = inputBillingMode || business?.defaultBillingMode || "ON_COMPLETE";
 
-  // Calculate totals
-  const subtotal = lineItems.reduce((acc, item) => acc + item.lineTotalPence, 0);
-  const total = subtotal;
+  const pricing = computeQuoteTotals({
+    lineItems,
+    discountPence,
+    taxRateBps,
+    deliveryFeePence,
+  });
 
   // Generate unique quoteToken (256 bits of entropy = 64 random hex characters)
   const quoteToken = crypto.randomBytes(32).toString("hex");
@@ -81,14 +100,20 @@ export async function POST(request: NextRequest) {
       businessId: session.user.businessId,
       quoteToken,
       currency: quoteCurrency,
-      lineItems: JSON.stringify(lineItems),
-      subtotal,
-      total,
+      lineItems: JSON.stringify(pricing.lineItems),
+      subtotal: pricing.subtotal,
+      discountPence: pricing.discountPence,
+      taxRateBps: pricing.taxRateBps,
+      taxPence: pricing.taxPence,
+      deliveryFeePence: pricing.deliveryFeePence,
+      total: pricing.total,
+      notes: notes || null,
+      billingMode,
       status: "DRAFT",
     },
   });
 
-  // If lead is NEW, move to QUOTED or CONTACTED
+  // If lead is NEW, move to CONTACTED
   if (lead.status === "NEW") {
     await prisma.lead.update({
       where: { id: lead.id },
@@ -106,7 +131,7 @@ export async function POST(request: NextRequest) {
       entityId: quote.id,
       eventType: "quote.created",
       status: "SUCCESS",
-      detail: `Quote draft created for ${formatAmount(total, quoteCurrency)}`,
+      detail: `Quote draft created for ${formatAmount(pricing.total, quoteCurrency)}`,
     },
   });
 

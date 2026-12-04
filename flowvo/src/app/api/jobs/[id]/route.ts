@@ -33,6 +33,7 @@ export async function PATCH(
     },
     include: {
       invoices: true,
+      quote: true,
     },
   });
 
@@ -118,9 +119,14 @@ export async function PATCH(
         customerEmail: job.customerEmail,
         invoiceNumber,
         lineItems: job.lineItems || "[]",
-        subtotal: job.amount,
-        total: job.amount,
+        subtotal: job.quote?.subtotal ?? job.amount,
+        discountPence: job.quote?.discountPence ?? 0,
+        taxRateBps: job.quote?.taxRateBps ?? 0,
+        taxPence: job.quote?.taxPence ?? 0,
+        deliveryFeePence: job.quote?.deliveryFeePence ?? 0,
+        total: job.quote?.total ?? job.amount,
         currency: invoiceCurrency,
+        notes: job.quote?.notes ?? null,
         status: "DRAFT",
         dueDate,
       },

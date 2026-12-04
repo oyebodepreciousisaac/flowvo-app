@@ -5,14 +5,19 @@ import { StatusChip } from "@/components/ui/StatusChip";
 import { LineItem } from "@/lib/email-templates/quote-email";
 import { formatAmount } from "@/lib/currency";
 import { getNextInvoiceNumber } from "@/lib/invoice";
-import { generateInvoicePaymentLink, processInvoicePaymentSuccess } from "@/lib/invoice-payment";
+import { generateInvoicePaymentLink, verifyAndConfirmInvoiceReturnPayment } from "@/lib/invoice-payment";
 import { parseBusinessBankDetails } from "@/lib/bank-details";
 import { QuoteAcceptanceCard, PaymentInfo } from "./QuoteAcceptanceCard";
-import { FileText, Phone, Mail, Calendar, ShieldCheck } from "lucide-react";
+import { Phone, Mail, ShieldCheck } from "lucide-react";
 
 interface PageProps {
   params: Promise<{ quoteToken: string }>;
-  searchParams?: Promise<{ paid?: string }>;
+  searchParams?: Promise<{
+    paid?: string;
+    reference?: string;
+    trxref?: string;
+    session_id?: string;
+  }>;
 }
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
@@ -52,7 +57,7 @@ export default async function PublicQuotePage({ params, searchParams }: PageProp
   const isPaidReturn = search.paid === "true";
   const origin = process.env.NEXTAUTH_URL || "http://localhost:3000";
 
-  let quote = await prisma.quote.findUnique({
+  const quote = await prisma.quote.findUnique({
     where: { quoteToken },
     include: {
       lead: true,
@@ -79,27 +84,31 @@ export default async function PublicQuotePage({ params, searchParams }: PageProp
 
   let invoice = quote.invoices[0];
 
-  // If returning from online payment gateway, mark invoice paid idempotently
+  // Verify gateway settlement server-side before marking paid (never trust ?paid=true alone)
   if (isPaidReturn && invoice && invoice.status !== "PAID") {
     try {
-      await processInvoicePaymentSuccess({
+      const verifyResult = await verifyAndConfirmInvoiceReturnPayment({
         invoiceId: invoice.id,
+        reference: search.reference,
+        trxref: search.trxref,
+        sessionId: search.session_id,
         origin,
       });
-      // Refresh invoice record
-      const refreshedInvoice = await prisma.invoice.findUnique({
-        where: { id: invoice.id },
-      });
-      if (refreshedInvoice) {
-        invoice = refreshedInvoice;
+      if (verifyResult.verified) {
+        const refreshedInvoice = await prisma.invoice.findUnique({
+          where: { id: invoice.id },
+        });
+        if (refreshedInvoice) {
+          invoice = refreshedInvoice;
+        }
       }
     } catch (err) {
-      console.error("Error processing payment return:", err);
+      console.error("Error verifying payment return:", err);
     }
   }
 
-  // If quote is already accepted but has no invoice, auto-create it
-  if (quote.status === "ACCEPTED" && !invoice) {
+  // If quote is already accepted and set to bill on acceptance, auto-create invoice if missing
+  if (quote.status === "ACCEPTED" && quote.billingMode === "ON_ACCEPT" && !invoice) {
     try {
       const invoiceNumber = await getNextInvoiceNumber(quote.businessId);
       const dueDate = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
@@ -113,7 +122,12 @@ export default async function PublicQuotePage({ params, searchParams }: PageProp
           customerEmail: quote.lead.email,
           invoiceNumber,
           lineItems: quote.lineItems,
-          subtotal: quote.total,
+          subtotal: quote.subtotal,
+          discountPence: quote.discountPence,
+          taxRateBps: quote.taxRateBps,
+          taxPence: quote.taxPence,
+          deliveryFeePence: quote.deliveryFeePence,
+          notes: quote.notes,
           total: quote.total,
           currency,
           status: "SENT",
@@ -310,6 +324,46 @@ export default async function PublicQuotePage({ params, searchParams }: PageProp
                   ))}
                 </tbody>
                 <tfoot>
+                  {(quote.discountPence > 0 || quote.taxPence > 0 || quote.deliveryFeePence > 0) && (
+                    <tr className="border-t border-[var(--color-border)]">
+                      <td colSpan={3} className="pt-3 pb-1 text-right text-xs text-[var(--color-text-secondary)]">
+                        Subtotal:
+                      </td>
+                      <td className="pt-3 pb-1 text-right font-mono text-xs text-[var(--color-text)]">
+                        {formatAmount(quote.subtotal, currency)}
+                      </td>
+                    </tr>
+                  )}
+                  {quote.discountPence > 0 && (
+                    <tr>
+                      <td colSpan={3} className="py-1 text-right text-xs text-emerald-700 dark:text-emerald-400">
+                        Discount:
+                      </td>
+                      <td className="py-1 text-right font-mono text-xs text-emerald-700 dark:text-emerald-400">
+                        -{formatAmount(quote.discountPence, currency)}
+                      </td>
+                    </tr>
+                  )}
+                  {quote.taxPence > 0 && (
+                    <tr>
+                      <td colSpan={3} className="py-1 text-right text-xs text-[var(--color-text-secondary)]">
+                        Tax ({(quote.taxRateBps / 100).toFixed(quote.taxRateBps % 100 === 0 ? 0 : 1)}%):
+                      </td>
+                      <td className="py-1 text-right font-mono text-xs text-[var(--color-text)]">
+                        {formatAmount(quote.taxPence, currency)}
+                      </td>
+                    </tr>
+                  )}
+                  {quote.deliveryFeePence > 0 && (
+                    <tr>
+                      <td colSpan={3} className="py-1 text-right text-xs text-[var(--color-text-secondary)]">
+                        Delivery / Logistics Fee:
+                      </td>
+                      <td className="py-1 text-right font-mono text-xs text-[var(--color-text)]">
+                        {formatAmount(quote.deliveryFeePence, currency)}
+                      </td>
+                    </tr>
+                  )}
                   <tr className="border-t-2 border-[var(--color-border-strong)]">
                     <td colSpan={3} className="pt-4 pb-2 text-right text-sm font-bold text-[var(--color-text)]">
                       Total:
@@ -321,6 +375,12 @@ export default async function PublicQuotePage({ params, searchParams }: PageProp
                 </tfoot>
               </table>
             </div>
+            {quote.notes && (
+              <div className="mt-4 p-3 rounded-[var(--radius-md)] bg-[var(--color-surface-muted)] border border-[var(--color-border)] text-xs text-[var(--color-text-secondary)]">
+                <span className="font-semibold text-[var(--color-text)] block mb-1">Terms &amp; Notes:</span>
+                <p className="whitespace-pre-wrap">{quote.notes}</p>
+              </div>
+            )}
           </div>
 
           {/* Acceptance Action Component */}
@@ -328,6 +388,7 @@ export default async function PublicQuotePage({ params, searchParams }: PageProp
             <QuoteAcceptanceCard
               quoteToken={quote.quoteToken}
               initialStatus={quote.status}
+              billingMode={quote.billingMode}
               businessName={quote.business.name}
               totalFormatted={formattedTotal}
               currency={currency}

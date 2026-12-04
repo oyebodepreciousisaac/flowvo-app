@@ -1,14 +1,15 @@
 {
-  "id": "settlevo-app",
+  "id": "/",
   "name": "Settlevo",
   "short_name": "Settlevo",
-  "description": "Lead to Cash Automation Engine for Modern Trade & Service SMBs",
+  "description": "Order-to-Payment Operating System for solo entrepreneurs, makers, freelancers, and service businesses.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait-primary",
   "background_color": "#0D5C4E",
   "theme_color": "#0D5C4E",
+  "prefer_related_applications": false,
   "categories": ["business", "finance", "productivity"],
   "icons": [
     {

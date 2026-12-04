@@ -29,13 +29,17 @@ export async function POST(request: NextRequest) {
   const event = payload?.event;
   const data = payload?.data;
 
-  // We are interested in charge.success; acknowledge other events securely
+  // We are interested in charge.success; acknowledge other events only if signature verifies
   if (event !== "charge.success" || !data) {
-    if (masterSecretKey) {
-      const isValid = verifyPaystackWebhookSignature(rawBody, signature, masterSecretKey);
-      if (!isValid) {
-        return NextResponse.json({ error: "Invalid signature" }, { status: 401 });
-      }
+    if (!masterSecretKey) {
+      return NextResponse.json(
+        { error: "Paystack webhook secret key is not configured" },
+        { status: 401 }
+      );
+    }
+    const isValid = verifyPaystackWebhookSignature(rawBody, signature, masterSecretKey);
+    if (!isValid) {
+      return NextResponse.json({ error: "Invalid signature" }, { status: 401 });
     }
     return NextResponse.json({ ok: true, message: "Ignored event" });
   }
@@ -75,6 +79,17 @@ export async function POST(request: NextRequest) {
   if (!invoice) {
     // Acknowledge receipt to satisfy Paystack webhook test pings
     return NextResponse.json({ ok: true, message: "Invoice not found for reference" });
+  }
+
+  // Verify amount and currency match invoice before marking PAID
+  const paidAmount = Number(data.amount);
+  const paidCurrency = String(data.currency || "").toUpperCase();
+  const expectedCurrency = (invoice.currency || invoice.business.currency || "NGN").toUpperCase();
+  if (!Number.isFinite(paidAmount) || paidAmount < invoice.total || (paidCurrency && paidCurrency !== expectedCurrency)) {
+    return NextResponse.json(
+      { error: "Payment amount or currency mismatch" },
+      { status: 400 }
+    );
   }
 
   // Process payment success idempotently

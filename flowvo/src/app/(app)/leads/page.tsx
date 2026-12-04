@@ -6,8 +6,9 @@ import { prisma } from "@/lib/prisma";
 import { CopyButton } from "./CopyButton";
 import { ExternalLink, UserPlus } from "lucide-react";
 import { LeadsView } from "./LeadsView";
+import { NewLeadModal } from "./NewLeadModal";
 
-export const metadata: Metadata = { title: "Leads — Settlevo" };
+export const metadata: Metadata = { title: "Customer Requests — Settlevo" };
 
 export default async function LeadsPage() {
   const session = await getCurrentSession();
@@ -19,6 +20,7 @@ export default async function LeadsPage() {
   const rawLeads = await prisma.lead.findMany({
     where: { businessId: business.id },
     orderBy: { createdAt: "desc" },
+    take: 500,
   });
 
   const leads = rawLeads.map((l) => ({
@@ -38,18 +40,19 @@ export default async function LeadsPage() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <div className="flex items-center gap-3">
-            <h1 className="text-2xl font-bold tracking-tight text-[var(--color-text)]">Leads</h1>
+            <h1 className="text-2xl font-bold tracking-tight text-[var(--color-text)]">Requests</h1>
             <span className="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-[var(--color-surface-muted)] text-[var(--color-text-secondary)]">
               {leads.length}
             </span>
           </div>
           <p className="mt-1 text-sm text-[var(--color-text-secondary)]">
-            Incoming customer enquiries and quote opportunities.
+            Incoming requests from your public link, WhatsApp, DMs, or manual entry.
           </p>
         </div>
 
-        {/* Public Enquiry Link helper */}
-        <div className="flex items-center gap-2">
+        {/* Actions: + New Request & Public Enquiry Link */}
+        <div className="flex flex-wrap items-center gap-2">
+          <NewLeadModal triggerLabel="New Request" redirectOnSuccess={false} />
           <CopyButton
             text={`/enquiry/${business.slug}`}
             label="Copy form link"
@@ -58,9 +61,9 @@ export default async function LeadsPage() {
             href={`/enquiry/${business.slug}`}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-[var(--radius-md)] border border-[var(--color-border)] text-[var(--color-text-secondary)] bg-[var(--color-surface)] hover:bg-[var(--color-surface-muted)] transition-colors"
+            className="inline-flex items-center gap-1.5 px-3 h-10 text-xs font-medium rounded-[var(--radius-md)] border border-[var(--color-border)] text-[var(--color-text-secondary)] bg-[var(--color-surface)] hover:bg-[var(--color-surface-muted)] transition-colors"
           >
-            <span>Preview form</span>
+            <span>Preview</span>
             <ExternalLink className="w-3.5 h-3.5" />
           </Link>
         </div>
@@ -68,29 +71,21 @@ export default async function LeadsPage() {
 
       {/* Main Content with Search, Filter Tabs & Modal State */}
       {leads.length === 0 ? (
-        <div className="rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] p-12 text-center shadow-[var(--shadow-card)] max-w-xl mx-auto my-8">
+        <div className="rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] p-8 sm:p-12 text-center shadow-[var(--shadow-card)] max-w-xl mx-auto my-8">
           <div className="inline-flex items-center justify-center w-14 h-14 rounded-full bg-[var(--color-primary-subtle)] text-[var(--color-primary)] mb-4">
             <UserPlus className="w-7 h-7" />
           </div>
-          <h2 className="text-lg font-semibold text-[var(--color-text)] mb-2">No leads yet</h2>
+          <h2 className="text-lg font-semibold text-[var(--color-text)] mb-2">No requests yet</h2>
           <p className="text-sm text-[var(--color-text-secondary)] max-w-md mx-auto mb-6">
-            Share your enquiry form link with prospective customers to start receiving enquiries straight into your workflow.
+            Add your first customer manually from WhatsApp/DM, or share your public request form link.
           </p>
           <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
+            <NewLeadModal triggerLabel="Add Request Manually" redirectOnSuccess={true} />
             <CopyButton
               text={`/enquiry/${business.slug}`}
-              label="Copy enquiry form link"
-              className="px-4 py-2.5 bg-[var(--color-primary)] text-white hover:bg-[var(--color-primary-hover)] rounded-[var(--radius-md)] text-sm font-semibold transition-colors"
+              label="Copy request form link"
+              className="px-4 h-10 border border-[var(--color-border)] rounded-[var(--radius-md)] text-xs font-semibold text-[var(--color-text)] hover:bg-[var(--color-surface-muted)] transition-colors"
             />
-            <Link
-              href={`/enquiry/${business.slug}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 border border-[var(--color-border)] rounded-[var(--radius-md)] text-sm font-medium text-[var(--color-text)] hover:bg-[var(--color-surface-muted)] transition-colors"
-            >
-              <span>Test enquiry form</span>
-              <ExternalLink className="w-4 h-4" />
-            </Link>
           </div>
         </div>
       ) : (

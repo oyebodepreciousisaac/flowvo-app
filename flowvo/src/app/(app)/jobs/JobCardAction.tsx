@@ -11,6 +11,7 @@ interface JobCardActionProps {
   amountFormatted: string;
   status: string;
   invoiceId?: string;
+  workLabelSingular?: string;
 }
 
 export function JobCardAction({
@@ -19,7 +20,10 @@ export function JobCardAction({
   amountFormatted,
   status,
   invoiceId,
+  workLabelSingular = "Work",
 }: JobCardActionProps) {
+  const workLower = workLabelSingular.toLowerCase();
+  const hasExistingInvoice = Boolean(invoiceId);
   const router = useRouter();
   const [showModal, setShowModal] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -76,12 +80,16 @@ export function JobCardAction({
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[var(--color-overlay)]">
           <div className="bg-[var(--color-surface)] border border-[var(--color-border)] rounded-[var(--radius-lg)] shadow-[var(--shadow-modal)] max-w-md w-full p-6 space-y-4 animate-in fade-in duration-150">
             <h3 className="text-base font-bold text-[var(--color-text)]">
-              Mark job complete for {customerName}?
+              Mark {workLower} complete for {customerName}?
             </h3>
 
             <div className="bg-[var(--color-surface-muted)] rounded-[var(--radius-md)] p-3 text-xs text-[var(--color-text-secondary)] space-y-1">
               <div>Amount: <strong className="font-semibold text-[var(--color-text)]">{amountFormatted}</strong></div>
-              <div>This will mark the job complete and automatically create a <strong>draft invoice</strong> ready to review and send.</div>
+              <div>
+                {hasExistingInvoice
+                  ? `This will mark the ${workLower} as complete. An invoice is already created for this quote — you can view and track it right after.`
+                  : `This will mark the ${workLower} complete and automatically create a draft invoice ready to review and send.`}
+              </div>
             </div>
 
             {errorMsg && (

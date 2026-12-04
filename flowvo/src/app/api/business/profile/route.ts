@@ -7,17 +7,25 @@ import { isValidGoogleReviewUrl } from "@/lib/review";
 
 const profileSchema = z.object({
   name: z.string().min(2, "Business name must be at least 2 characters").max(100),
+  slug: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(/^[a-z0-9-]+$/, "Only lowercase letters, numbers, and hyphens allowed")
+    .min(2)
+    .max(60)
+    .optional(),
   email: z.string().email("A valid business email is required"),
   phone: z.string().max(40).optional().nullable(),
   address: z.string().max(300).optional().nullable(),
-  country: z.string().max(10).optional().default("GB"),
-  currency: z.string().max(6).optional().default("GBP"),
-  paymentGateway: z.enum(["MANUAL", "PAYSTACK", "STRIPE"]).optional().default("MANUAL"),
+  country: z.string().max(10).optional(),
+  currency: z.string().max(6).optional(),
+  paymentGateway: z.enum(["MANUAL", "PAYSTACK", "STRIPE"]).optional(),
   paystackPublicKey: z.string().max(200).optional().nullable(),
   paystackSecretKey: z.string().max(200).optional().nullable(),
   stripePublishableKey: z.string().max(200).optional().nullable(),
   stripeSecretKey: z.string().max(200).optional().nullable(),
-  paymentsEnabled: z.boolean().optional().default(false),
+  paymentsEnabled: z.boolean().optional(),
   paymentDetails: z.string().max(2000).optional().nullable(),
   quoteFollowUpDelayDays: z.coerce.number().int().min(1, "Must be at least 1 day").max(7, "Must be at most 7 days").optional(),
   reviewReminderDelayDays: z.coerce.number().int().min(1, "Must be at least 1 day").max(7, "Must be at most 7 days").optional(),
@@ -27,6 +35,20 @@ const profileSchema = z.object({
   bankCode: z.string().max(50).optional().nullable(),
   bankAccountNumber: z.string().max(50).optional().nullable(),
   bankAccountName: z.string().max(100).optional().nullable(),
+  businessCategory: z.enum(["GENERAL", "CUSTOM_ORDERS", "FREELANCE", "TRADES"]).optional(),
+  workLabel: z.string().trim().min(2).max(40).optional(),
+  defaultBillingMode: z.enum(["ON_ACCEPT", "ON_COMPLETE"]).optional(),
+  servicePresets: z
+    .array(
+      z.object({
+        id: z.string().max(80),
+        label: z.string().trim().min(1).max(60),
+        description: z.string().trim().min(1).max(200),
+        unitPricePence: z.number().int().min(0),
+      })
+    )
+    .max(50)
+    .optional(),
   googleReviewUrl: z
     .string()
     .max(500)
@@ -67,9 +89,25 @@ export async function PATCH(request: NextRequest) {
     where: { id: session.user.businessId },
   });
 
-  const encryptedPaymentDetails = result.data.paymentDetails
-    ? encryptField(result.data.paymentDetails)
-    : result.data.paymentDetails;
+  if (result.data.slug && result.data.slug !== currentBusiness?.slug) {
+    const slugTaken = await prisma.business.findUnique({
+      where: { slug: result.data.slug },
+      select: { id: true },
+    });
+    if (slugTaken) {
+      return NextResponse.json(
+        { error: "This booking URL slug is already in use.", fields: { slug: ["This booking URL is already taken."] } },
+        { status: 409 }
+      );
+    }
+  }
+
+  const encryptedPaymentDetails =
+    result.data.paymentDetails !== undefined
+      ? result.data.paymentDetails
+        ? encryptField(result.data.paymentDetails)
+        : null
+      : currentBusiness?.paymentDetails;
 
   // Encrypt gateway secret keys if provided, or preserve existing if not altered
   let paystackSecretKey = currentBusiness?.paystackSecretKey;
@@ -90,27 +128,44 @@ export async function PATCH(request: NextRequest) {
     where: { id: session.user.businessId },
     data: {
       name: result.data.name,
+      ...(result.data.slug ? { slug: result.data.slug } : {}),
       email: result.data.email,
-      phone: result.data.phone ?? null,
-      address: result.data.address ?? null,
-      country: result.data.country ?? "GB",
-      currency: result.data.currency ?? "GBP",
-      paymentGateway: result.data.paymentGateway ?? "MANUAL",
-      paystackPublicKey: result.data.paystackPublicKey ?? null,
+      phone: result.data.phone !== undefined ? (result.data.phone ?? null) : currentBusiness?.phone,
+      address: result.data.address !== undefined ? (result.data.address ?? null) : currentBusiness?.address,
+      country: result.data.country ?? currentBusiness?.country ?? "NG",
+      currency: result.data.currency ?? currentBusiness?.currency ?? "NGN",
+      paymentGateway: result.data.paymentGateway ?? currentBusiness?.paymentGateway ?? "MANUAL",
+      paystackPublicKey:
+        result.data.paystackPublicKey !== undefined
+          ? (result.data.paystackPublicKey ?? null)
+          : currentBusiness?.paystackPublicKey,
       paystackSecretKey,
-      stripePublishableKey: result.data.stripePublishableKey ?? null,
+      stripePublishableKey:
+        result.data.stripePublishableKey !== undefined
+          ? (result.data.stripePublishableKey ?? null)
+          : currentBusiness?.stripePublishableKey,
       stripeSecretKey,
-      paymentsEnabled: result.data.paymentsEnabled ?? false,
+      paymentsEnabled: result.data.paymentsEnabled ?? currentBusiness?.paymentsEnabled ?? false,
       paymentDetails: encryptedPaymentDetails,
-      quoteFollowUpDelayDays: result.data.quoteFollowUpDelayDays ?? 3,
-      reviewReminderDelayDays: result.data.reviewReminderDelayDays ?? 4,
-      googleReviewUrl: result.data.googleReviewUrl ? result.data.googleReviewUrl.trim() : null,
+      quoteFollowUpDelayDays: result.data.quoteFollowUpDelayDays ?? currentBusiness?.quoteFollowUpDelayDays ?? 3,
+      reviewReminderDelayDays: result.data.reviewReminderDelayDays ?? currentBusiness?.reviewReminderDelayDays ?? 4,
+      googleReviewUrl:
+        result.data.googleReviewUrl !== undefined
+          ? (result.data.googleReviewUrl ? result.data.googleReviewUrl.trim() : null)
+          : currentBusiness?.googleReviewUrl,
       logoUrl: result.data.logoUrl !== undefined ? (result.data.logoUrl?.trim() || null) : currentBusiness?.logoUrl,
       notificationPhone: result.data.notificationPhone !== undefined ? (result.data.notificationPhone?.trim() || null) : currentBusiness?.notificationPhone,
       bankName: result.data.bankName !== undefined ? (result.data.bankName?.trim() || null) : currentBusiness?.bankName,
       bankCode: result.data.bankCode !== undefined ? (result.data.bankCode?.trim() || null) : currentBusiness?.bankCode,
       bankAccountNumber: result.data.bankAccountNumber !== undefined ? (result.data.bankAccountNumber?.trim() || null) : currentBusiness?.bankAccountNumber,
       bankAccountName: result.data.bankAccountName !== undefined ? (result.data.bankAccountName?.trim() || null) : currentBusiness?.bankAccountName,
+      businessCategory: result.data.businessCategory ?? currentBusiness?.businessCategory ?? "GENERAL",
+      workLabel: result.data.workLabel ?? currentBusiness?.workLabel ?? "Orders & Jobs",
+      defaultBillingMode: result.data.defaultBillingMode ?? currentBusiness?.defaultBillingMode ?? "ON_COMPLETE",
+      servicePresets:
+        result.data.servicePresets !== undefined
+          ? JSON.stringify(result.data.servicePresets)
+          : currentBusiness?.servicePresets,
     },
   });
 

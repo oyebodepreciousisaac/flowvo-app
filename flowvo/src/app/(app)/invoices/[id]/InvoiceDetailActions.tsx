@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
@@ -15,6 +15,7 @@ import {
   MessageCircle,
   Eye,
   Coins,
+  MoreHorizontal,
 } from "lucide-react";
 import { buildInvoiceWhatsAppUrl, buildInvoicePaymentReminderWhatsAppUrl } from "@/lib/whatsapp";
 import { SUPPORTED_CURRENCIES, convertCurrency, formatAmount } from "@/lib/currency";
@@ -58,12 +59,32 @@ export function InvoiceDetailActions({
   const [showSendModal, setShowSendModal] = useState(false);
   const [showPaidModal, setShowPaidModal] = useState(false);
   const [showCurrencyModal, setShowCurrencyModal] = useState(false);
+  const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [selectedCurrency, setSelectedCurrency] = useState(businessCurrency);
   const [convertAmounts, setConvertAmounts] = useState(true);
   const [currencyLoading, setCurrencyLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
   const [copiedPublicLink, setCopiedPublicLink] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!showMoreMenu) return;
+    function handleOutside(e: MouseEvent) {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setShowMoreMenu(false);
+      }
+    }
+    function handleEsc(e: KeyboardEvent) {
+      if (e.key === "Escape") setShowMoreMenu(false);
+    }
+    document.addEventListener("mousedown", handleOutside);
+    document.addEventListener("keydown", handleEsc);
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      document.removeEventListener("keydown", handleEsc);
+    };
+  }, [showMoreMenu]);
 
   const origin = typeof window !== "undefined" ? window.location.origin : "";
   const publicInvoiceUrl = `${origin}/invoices/view/${invoiceId}`;
@@ -93,7 +114,6 @@ export function InvoiceDetailActions({
     setTimeout(() => setCopiedLink(false), 2500);
   }
 
-  // (a) Send to Customer: sends email AND opens WhatsApp if phone exists
   async function handleSendInvoice() {
     setLoading(true);
     setErrorMsg(null);
@@ -122,7 +142,6 @@ export function InvoiceDetailActions({
     }
   }
 
-  // (b) Send to WhatsApp: sends only to WhatsApp, not email
   async function handleSendWhatsAppOnly() {
     setLoading(true);
     setErrorMsg(null);
@@ -156,9 +175,7 @@ export function InvoiceDetailActions({
     setLoading(true);
     setErrorMsg(null);
     try {
-      const res = await fetch(`/api/invoices/${invoiceId}/paid`, {
-        method: "POST",
-      });
+      const res = await fetch(`/api/invoices/${invoiceId}/paid`, { method: "POST" });
       const data = await res.json();
       if (!res.ok) {
         setErrorMsg(data.error || "Failed to mark invoice as paid.");
@@ -201,12 +218,11 @@ export function InvoiceDetailActions({
 
   return (
     <div className="space-y-4">
-      {/* Foreign currency notice if invoice currency doesn't match workspace default */}
       {invoiceCurrency.toUpperCase() !== businessCurrency.toUpperCase() && (
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-3 sm:p-3.5 rounded-[var(--radius-md)] bg-[var(--color-surface-muted)] border border-[var(--color-border)] text-xs text-[var(--color-text)]">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-3 rounded-[var(--radius-md)] bg-[var(--color-surface-muted)] border border-[var(--color-border)] text-xs text-[var(--color-text)]">
           <div className="flex items-center gap-2">
             <Coins className="w-4 h-4 text-[var(--color-primary)] shrink-0" />
-            <span className="text-[11px] sm:text-xs">
+            <span>
               Recorded in <strong>{invoiceCurrency}</strong> (Workspace: <strong>{businessCurrency}</strong>).
             </span>
           </div>
@@ -216,7 +232,7 @@ export function InvoiceDetailActions({
               setSelectedCurrency(businessCurrency);
               setShowCurrencyModal(true);
             }}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded bg-[var(--color-surface)] hover:bg-[var(--color-primary-subtle)] text-[var(--color-primary)] border border-[var(--color-border)] font-semibold cursor-pointer shrink-0 transition-colors shadow-2xs text-xs"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded bg-[var(--color-surface)] hover:bg-[var(--color-primary-subtle)] text-[var(--color-primary)] border border-[var(--color-border)] font-semibold cursor-pointer shrink-0 transition-colors text-xs"
           >
             <Coins className="w-3.5 h-3.5" />
             <span>Convert to {businessCurrency}</span>
@@ -236,24 +252,22 @@ export function InvoiceDetailActions({
           <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
           <div>
             <span className="font-semibold">Email bounced:</span> Delivery to{" "}
-            <strong>{customerEmail}</strong> failed. Please verify the customer&apos;s email address.
+            <strong>{customerEmail}</strong> failed. Try WhatsApp or check the email address.
           </div>
         </div>
       )}
 
-      <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
+      {/* Primary Action + WhatsApp + More Menu */}
+      <div className="flex flex-wrap items-center gap-2">
         {currentStatus === "DRAFT" && (
           <button
             type="button"
             disabled={loading}
             onClick={() => setShowSendModal(true)}
-            className="inline-flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 bg-[var(--color-primary)] hover:bg-[var(--color-primary-hover)] active:bg-[var(--color-primary-active)] text-white text-xs font-semibold rounded-[var(--radius-md)] transition-colors shadow-sm disabled:opacity-50 cursor-pointer"
+            className="inline-flex items-center justify-center gap-2 px-4 h-10 bg-[var(--color-primary)] hover:bg-[var(--color-primary-hover)] text-white text-xs font-semibold rounded-[var(--radius-md)] transition-colors shadow-sm disabled:opacity-50 cursor-pointer"
           >
             <Send className="w-3.5 h-3.5" />
-            <span>
-              <span className="sm:hidden">Send invoice</span>
-              <span className="hidden sm:inline">Review &amp; send invoice</span>
-            </span>
+            <span>Send invoice</span>
           </button>
         )}
 
@@ -262,7 +276,7 @@ export function InvoiceDetailActions({
             type="button"
             disabled={loading}
             onClick={() => setShowPaidModal(true)}
-            className="inline-flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 bg-[var(--color-primary)] hover:bg-[var(--color-primary-hover)] active:bg-[var(--color-primary-active)] text-white text-xs font-semibold rounded-[var(--radius-md)] transition-colors shadow-sm disabled:opacity-50 cursor-pointer"
+            className="inline-flex items-center justify-center gap-2 px-4 h-10 bg-[var(--color-primary)] hover:bg-[var(--color-primary-hover)] text-white text-xs font-semibold rounded-[var(--radius-md)] transition-colors shadow-sm disabled:opacity-50 cursor-pointer"
           >
             <CheckCircle2 className="w-3.5 h-3.5" />
             <span>Mark as paid</span>
@@ -270,55 +284,30 @@ export function InvoiceDetailActions({
         )}
 
         {currentStatus === "PAID" && (
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[var(--radius-md)] bg-[var(--color-status-complete)] text-[var(--color-primary)] text-xs font-semibold">
-            <CheckCircle2 className="w-3.5 h-3.5" />
-            <span>Paid in full</span>
-          </div>
+          <Link
+            href={`/invoices/${invoiceId}/print`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center justify-center gap-2 px-4 h-10 bg-[var(--color-primary)] hover:bg-[var(--color-primary-hover)] text-white text-xs font-semibold rounded-[var(--radius-md)] transition-colors shadow-sm"
+          >
+            <Printer className="w-3.5 h-3.5" />
+            <span>Download Receipt (PDF)</span>
+          </Link>
         )}
 
-        {/* Dedicated Printable Invoice Trigger */}
-        <Link
-          href={`/invoices/${invoiceId}/print`}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 border border-[var(--color-border)] hover:bg-[var(--color-surface-muted)] text-[var(--color-text)] text-xs font-semibold rounded-[var(--radius-md)] transition-colors shadow-2xs"
-        >
-          <Printer className="w-3.5 h-3.5 text-[var(--color-text-secondary)]" />
-          <span>Print / PDF</span>
-        </Link>
-
-        {/* Change / Convert Currency Trigger */}
-        <button
-          type="button"
-          onClick={() => {
-            setSelectedCurrency(businessCurrency);
-            setShowCurrencyModal(true);
-          }}
-          className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 border border-[var(--color-border)] hover:bg-[var(--color-surface-muted)] text-[var(--color-text)] text-xs font-semibold rounded-[var(--radius-md)] transition-colors shadow-2xs cursor-pointer"
-          title="Change invoice currency or convert via FX rates"
-        >
-          <Coins className="w-3.5 h-3.5 text-[var(--color-text-secondary)]" />
-          <span>Currency: {invoiceCurrency}</span>
-        </button>
-
-        {/* 1-Click Send on WhatsApp (Sends only on WhatsApp, marks as SENT if draft) */}
-        {whatsappUrl && (
+        {/* Primary WhatsApp Channel */}
+        {whatsappUrl && currentStatus === "DRAFT" && (
           <button
             type="button"
             disabled={loading}
             onClick={handleSendWhatsAppOnly}
-            className="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white text-xs font-semibold rounded-[var(--radius-md)] transition-colors shadow-sm cursor-pointer disabled:opacity-50"
-            title="Send invoice directly via WhatsApp without sending an email"
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 h-10 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-[var(--radius-md)] transition-colors shadow-sm cursor-pointer disabled:opacity-50"
           >
             <MessageCircle className="w-3.5 h-3.5" />
-            <span>
-              <span className="sm:hidden">WhatsApp</span>
-              <span className="hidden sm:inline">Send on WhatsApp</span>
-            </span>
+            <span>WhatsApp</span>
           </button>
         )}
 
-        {/* 1-Click Payment Reminder via WhatsApp for Sent/Overdue Invoices */}
         {(currentStatus === "SENT" || currentStatus === "OVERDUE") && customerPhone && (
           <a
             href={buildInvoicePaymentReminderWhatsAppUrl({
@@ -333,90 +322,124 @@ export function InvoiceDetailActions({
             })}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-2 bg-amber-600 hover:bg-amber-700 active:bg-amber-800 text-white text-xs font-semibold rounded-[var(--radius-md)] transition-colors shadow-sm cursor-pointer"
-            title="Send polite WhatsApp payment reminder to customer"
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 h-10 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-[var(--radius-md)] transition-colors shadow-sm"
           >
             <MessageCircle className="w-3.5 h-3.5" />
-            <span>
-              <span className="sm:hidden">Reminder</span>
-              <span className="hidden sm:inline">Send WhatsApp Reminder</span>
-            </span>
+            <span>WhatsApp Reminder</span>
           </a>
         )}
 
-        {/* Copy Public Customer Invoice Link */}
-        <button
-          type="button"
-          onClick={copyPublicLink}
-          className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 border border-[var(--color-border)] hover:bg-[var(--color-surface-muted)] text-[var(--color-text)] text-xs font-semibold rounded-[var(--radius-md)] transition-colors cursor-pointer shadow-2xs"
-          title="Copy customer view and payment link"
-        >
-          {copiedPublicLink ? (
-            <>
-              <Check className="w-3.5 h-3.5 text-emerald-600" />
-              <span className="text-emerald-700 font-bold">Copied!</span>
-            </>
-          ) : (
-            <>
-              <Copy className="w-3.5 h-3.5 text-[var(--color-text-secondary)]" />
-              <span>
-                <span className="sm:hidden">Copy link</span>
-                <span className="hidden sm:inline">Copy Customer Link</span>
-              </span>
-            </>
-          )}
-        </button>
+        {/* More Actions Dropdown */}
+        <div className="relative" ref={menuRef}>
+          <button
+            type="button"
+            onClick={() => setShowMoreMenu((prev) => !prev)}
+            className="inline-flex items-center gap-1.5 px-3 h-10 text-xs font-semibold rounded-[var(--radius-md)] border border-[var(--color-border)] text-[var(--color-text)] bg-[var(--color-surface)] hover:bg-[var(--color-surface-muted)] transition-colors cursor-pointer"
+            aria-expanded={showMoreMenu}
+          >
+            <MoreHorizontal className="w-4 h-4" />
+            <span>More</span>
+          </button>
 
-        {/* Customer Public View Preview */}
-        <Link
-          href={`/invoices/view/${invoiceId}`}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex items-center gap-1.5 px-3 py-2 border border-[var(--color-border)] hover:bg-[var(--color-surface-muted)] text-[var(--color-text)] text-xs font-semibold rounded-[var(--radius-md)] transition-colors shadow-2xs"
-          title="Preview public invoice checkout page"
-        >
-          <Eye className="w-3.5 h-3.5 text-[var(--color-text-secondary)]" />
-          <span>Preview Customer View</span>
-        </Link>
+          {showMoreMenu && (
+            <div className="absolute right-0 sm:left-0 sm:right-auto mt-1.5 w-60 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] shadow-xl py-1.5 z-30 text-xs">
+              <button
+                type="button"
+                onClick={copyPublicLink}
+                className="w-full flex items-center gap-2 px-3.5 py-2.5 text-left text-[var(--color-text)] hover:bg-[var(--color-surface-muted)] cursor-pointer"
+              >
+                {copiedPublicLink ? (
+                  <Check className="w-3.5 h-3.5 text-emerald-600" />
+                ) : (
+                  <Copy className="w-3.5 h-3.5 text-[var(--color-text-muted)]" />
+                )}
+                <span>{copiedPublicLink ? "Customer link copied!" : "Copy customer invoice link"}</span>
+              </button>
 
-        {/* Online Payment Link Shortcuts */}
-        {paymentLinkUrl && currentStatus !== "PAID" && (
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={copyPaymentLink}
-              className="inline-flex items-center gap-1.5 px-3 py-2 border border-[var(--color-border)] hover:bg-[var(--color-surface-muted)] text-[var(--color-text)] text-xs font-semibold rounded-[var(--radius-md)] transition-colors cursor-pointer"
-              title="Copy customer payment link to clipboard"
-            >
-              {copiedLink ? (
+              <Link
+                href={`/invoices/view/${invoiceId}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => setShowMoreMenu(false)}
+                className="w-full flex items-center gap-2 px-3.5 py-2.5 text-left text-[var(--color-text)] hover:bg-[var(--color-surface-muted)]"
+              >
+                <Eye className="w-3.5 h-3.5 text-[var(--color-text-muted)]" />
+                <span>Preview customer checkout</span>
+              </Link>
+
+              <Link
+                href={`/invoices/${invoiceId}/print`}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => setShowMoreMenu(false)}
+                className="w-full flex items-center gap-2 px-3.5 py-2.5 text-left text-[var(--color-text)] hover:bg-[var(--color-surface-muted)]"
+              >
+                <Printer className="w-3.5 h-3.5 text-[var(--color-text-muted)]" />
+                <span>Print / PDF</span>
+              </Link>
+
+              {whatsappUrl && currentStatus !== "DRAFT" && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowMoreMenu(false);
+                    handleSendWhatsAppOnly();
+                  }}
+                  className="w-full flex items-center gap-2 px-3.5 py-2.5 text-left text-[var(--color-text)] hover:bg-[var(--color-surface-muted)] cursor-pointer"
+                >
+                  <MessageCircle className="w-3.5 h-3.5 text-emerald-600" />
+                  <span>Send invoice via WhatsApp</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  setShowMoreMenu(false);
+                  setSelectedCurrency(businessCurrency);
+                  setShowCurrencyModal(true);
+                }}
+                className="w-full flex items-center gap-2 px-3.5 py-2.5 text-left text-[var(--color-text)] hover:bg-[var(--color-surface-muted)] cursor-pointer"
+              >
+                <Coins className="w-3.5 h-3.5 text-[var(--color-text-muted)]" />
+                <span>Change currency ({invoiceCurrency})</span>
+              </button>
+
+              {paymentLinkUrl && currentStatus !== "PAID" && (
                 <>
-                  <Check className="w-3.5 h-3.5 text-[var(--color-primary)]" />
-                  <span className="text-[var(--color-primary)]">Copied Link!</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="w-3.5 h-3.5 text-[var(--color-text-secondary)]" />
-                  <span>Copy Payment Link</span>
+                  <div className="my-1 border-t border-[var(--color-border)]" />
+                  <button
+                    type="button"
+                    onClick={copyPaymentLink}
+                    className="w-full flex items-center gap-2 px-3.5 py-2.5 text-left text-[var(--color-text)] hover:bg-[var(--color-surface-muted)] cursor-pointer"
+                  >
+                    {copiedLink ? (
+                      <Check className="w-3.5 h-3.5 text-[var(--color-primary)]" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5 text-[var(--color-text-muted)]" />
+                    )}
+                    <span>{copiedLink ? "Payment link copied!" : "Copy gateway link"}</span>
+                  </button>
+                  <a
+                    href={paymentLinkUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => setShowMoreMenu(false)}
+                    className="w-full flex items-center gap-2 px-3.5 py-2.5 text-left text-[var(--color-primary)] hover:bg-[var(--color-surface-muted)]"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span>Open gateway portal</span>
+                  </a>
                 </>
               )}
-            </button>
-
-            <a
-              href={paymentLinkUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 px-3 py-2 bg-[var(--color-primary-subtle)] text-[var(--color-primary)] hover:bg-[#d6ece7] text-xs font-semibold rounded-[var(--radius-md)] transition-colors"
-            >
-              <ExternalLink className="w-3.5 h-3.5" />
-              <span>Customer Payment Portal</span>
-            </a>
-          </div>
-        )}
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Modal: Review & Send Confirmation */}
       {showSendModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[var(--color-overlay)] animate-in fade-in duration-150">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[var(--color-overlay)]">
           <div className="w-full max-w-md bg-[var(--color-surface)] rounded-[var(--radius-lg)] border border-[var(--color-border)] p-6 shadow-xl space-y-4">
             <div>
               <h3 className="text-base font-bold text-[var(--color-text)]">
@@ -424,11 +447,11 @@ export function InvoiceDetailActions({
               </h3>
               <div className="mt-3 p-3 bg-[var(--color-surface-muted)] rounded-[var(--radius-md)] border border-[var(--color-border)] text-xs space-y-1.5">
                 <div>Total amount: <strong className="font-semibold text-[var(--color-text)]">{totalFormatted}</strong></div>
-                <div>• <strong>Email:</strong> Itemized invoice sent to <span className="font-semibold text-[var(--color-text)]">{customerEmail}</span></div>
+                <div>• <strong>Email:</strong> Sent to <span className="font-semibold text-[var(--color-text)]">{customerEmail}</span></div>
                 {customerPhone && (
-                  <div>• <strong>WhatsApp:</strong> Opens chat to send directly to <span className="font-semibold text-emerald-700">{customerPhone}</span></div>
+                  <div>• <strong>WhatsApp:</strong> Opens chat to <span className="font-semibold text-emerald-700">{customerPhone}</span></div>
                 )}
-                <div>• <strong>Payment due:</strong> <span className="font-semibold text-[var(--color-text)]">{dueDateFormatted}</span></div>
+                <div>• <strong>Due date:</strong> <span className="font-semibold text-[var(--color-text)]">{dueDateFormatted}</span></div>
               </div>
             </div>
 
@@ -437,7 +460,7 @@ export function InvoiceDetailActions({
                 type="button"
                 disabled={loading}
                 onClick={() => setShowSendModal(false)}
-                className="px-3 py-1.5 text-xs font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text)] rounded-[var(--radius-md)]"
+                className="px-4 h-10 text-xs font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text)] rounded-[var(--radius-md)] cursor-pointer"
               >
                 Cancel
               </button>
@@ -445,10 +468,10 @@ export function InvoiceDetailActions({
                 type="button"
                 disabled={loading}
                 onClick={handleSendInvoice}
-                className="inline-flex items-center gap-1.5 px-4 py-2 bg-[var(--color-primary)] hover:bg-[var(--color-primary-hover)] text-white text-xs font-semibold rounded-[var(--radius-md)] shadow-sm disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 px-4 h-10 bg-[var(--color-primary)] hover:bg-[var(--color-primary-hover)] text-white text-xs font-semibold rounded-[var(--radius-md)] shadow-sm disabled:opacity-50 cursor-pointer"
               >
                 <Send className="w-3.5 h-3.5" />
-                <span>{loading ? "Sending..." : "Confirm and send"}</span>
+                <span>{loading ? "Sending..." : "Confirm & send"}</span>
               </button>
             </div>
           </div>
@@ -457,7 +480,7 @@ export function InvoiceDetailActions({
 
       {/* Modal: Mark as Paid Confirmation */}
       {showPaidModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[var(--color-overlay)] animate-in fade-in duration-150">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[var(--color-overlay)]">
           <div className="w-full max-w-md bg-[var(--color-surface)] rounded-[var(--radius-lg)] border border-[var(--color-border)] p-6 shadow-xl space-y-4">
             <div>
               <h3 className="text-base font-bold text-[var(--color-text)]">
@@ -470,7 +493,7 @@ export function InvoiceDetailActions({
               </p>
               <div className="mt-3 p-3 bg-[var(--color-status-action)] text-[#8C5A00] rounded-[var(--radius-md)] border border-[#edd7a6] text-xs leading-relaxed">
                 <span className="font-bold">Next automatic action:</span> Marking this invoice as paid
-                will immediately queue an automated Google review request to {customerName}.
+                will queue your follow-up review request to {customerName} if configured.
               </div>
             </div>
 
@@ -479,7 +502,7 @@ export function InvoiceDetailActions({
                 type="button"
                 disabled={loading}
                 onClick={() => setShowPaidModal(false)}
-                className="px-3 py-1.5 text-xs font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text)] rounded-[var(--radius-md)]"
+                className="px-4 h-10 text-xs font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text)] rounded-[var(--radius-md)] cursor-pointer"
               >
                 Cancel
               </button>
@@ -487,10 +510,10 @@ export function InvoiceDetailActions({
                 type="button"
                 disabled={loading}
                 onClick={handleMarkPaid}
-                className="inline-flex items-center gap-1.5 px-4 py-2 bg-[var(--color-primary)] hover:bg-[var(--color-primary-hover)] text-white text-xs font-semibold rounded-[var(--radius-md)] shadow-sm disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 px-4 h-10 bg-[var(--color-primary)] hover:bg-[var(--color-primary-hover)] text-white text-xs font-semibold rounded-[var(--radius-md)] shadow-sm disabled:opacity-50 cursor-pointer"
               >
                 <CheckCircle2 className="w-3.5 h-3.5" />
-                <span>{loading ? "Saving..." : "Confirm payment received"}</span>
+                <span>{loading ? "Saving..." : "Confirm paid"}</span>
               </button>
             </div>
           </div>
@@ -499,7 +522,7 @@ export function InvoiceDetailActions({
 
       {/* Modal: Switch / Convert Currency */}
       {showCurrencyModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[var(--color-overlay)] animate-in fade-in duration-150">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[var(--color-overlay)]">
           <div className="w-full max-w-md bg-[var(--color-surface)] rounded-[var(--radius-lg)] border border-[var(--color-border)] p-6 shadow-xl space-y-4">
             <div className="flex items-center gap-2 text-[var(--color-text)]">
               <Coins className="w-5 h-5 text-[var(--color-primary)]" />
@@ -509,7 +532,7 @@ export function InvoiceDetailActions({
             </div>
 
             <p className="text-xs text-[var(--color-text-secondary)] leading-relaxed">
-              Current invoice currency: <strong>{invoiceCurrency}</strong> ({totalFormatted}).
+              Current currency: <strong>{invoiceCurrency}</strong> ({totalFormatted}).
               Workspace default: <strong>{businessCurrency}</strong>.
             </p>
 
@@ -521,7 +544,7 @@ export function InvoiceDetailActions({
                 <select
                   value={selectedCurrency}
                   onChange={(e) => setSelectedCurrency(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text)] focus:outline-none focus:border-[var(--color-primary)]"
+                  className="w-full px-3 py-2 text-xs rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text)]"
                 >
                   {Object.entries(SUPPORTED_CURRENCIES).map(([code, config]) => (
                     <option key={code} value={code}>
@@ -531,7 +554,7 @@ export function InvoiceDetailActions({
                 </select>
               </div>
 
-              <div className="p-3 rounded-[var(--radius-md)] bg-[var(--color-surface-muted)] border border-[var(--color-border)] space-y-2">
+              <div className="p-3 rounded-[var(--radius-md)] bg-[var(--color-surface-muted)] border border-[var(--color-border)]">
                 <label className="flex items-start gap-2 cursor-pointer text-xs text-[var(--color-text)]">
                   <input
                     type="checkbox"
@@ -553,7 +576,7 @@ export function InvoiceDetailActions({
                           </strong>
                         </>
                       ) : (
-                        "Keep numerical figure as-is and only change the currency denomination/symbol."
+                        "Keep numerical figure as-is and only change currency symbol."
                       )}
                     </span>
                   </div>
@@ -566,7 +589,7 @@ export function InvoiceDetailActions({
                 type="button"
                 disabled={currencyLoading}
                 onClick={() => setShowCurrencyModal(false)}
-                className="px-3 py-1.5 text-xs font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text)] rounded-[var(--radius-md)] cursor-pointer"
+                className="px-4 h-10 text-xs font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text)] rounded-[var(--radius-md)] cursor-pointer"
               >
                 Cancel
               </button>
@@ -574,7 +597,7 @@ export function InvoiceDetailActions({
                 type="button"
                 disabled={currencyLoading || selectedCurrency === invoiceCurrency}
                 onClick={handleCurrencyChange}
-                className="inline-flex items-center gap-1.5 px-4 py-2 bg-[var(--color-primary)] hover:bg-[var(--color-primary-hover)] text-white text-xs font-semibold rounded-[var(--radius-md)] shadow-sm disabled:opacity-50 cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-4 h-10 bg-[var(--color-primary)] hover:bg-[var(--color-primary-hover)] text-white text-xs font-semibold rounded-[var(--radius-md)] shadow-sm disabled:opacity-50 cursor-pointer"
               >
                 <Coins className="w-3.5 h-3.5" />
                 <span>{currencyLoading ? "Updating..." : "Save Currency"}</span>

@@ -21,13 +21,13 @@ export async function sendEmail({
   const recipient = stagingOverride && stagingOverride.trim().length > 0 ? stagingOverride : to;
 
   // Determine fallback reply-to
-  const effectiveReplyTo = replyTo || process.env.REPLY_TO_EMAIL || process.env.GMAIL_USER || "preckidtech@gmail.com";
+  const effectiveReplyTo = replyTo || process.env.REPLY_TO_EMAIL || process.env.GMAIL_USER || undefined;
 
-  // ─── 1. Gmail / Custom SMTP (Direct delivery from preckidtech@gmail.com) ──────
+  // ─── 1. Gmail / Custom SMTP (Direct delivery if configured) ─────────────────
   const gmailPass = process.env.GMAIL_APP_PASSWORD || process.env.SMTP_PASS;
-  const gmailUser = process.env.GMAIL_USER || process.env.SMTP_USER || "preckidtech@gmail.com";
+  const gmailUser = process.env.GMAIL_USER || process.env.SMTP_USER;
 
-  if (gmailPass && process.env.NODE_ENV !== "test") {
+  if (gmailPass && gmailUser && process.env.NODE_ENV !== "test") {
     try {
       const transporter = nodemailer.createTransport({
         service: "gmail",

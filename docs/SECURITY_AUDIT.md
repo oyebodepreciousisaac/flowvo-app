@@ -1,64 +1,40 @@
-# Settlevo (Flowvo) — Security Architecture & OWASP ASVS Audit Report
+# Settlevo (Flowvo) — Security Architecture & OWASP Review
 
-> **Classification:** Application Security & Threat Verification Report  
-> **Standard:** OWASP Top 10 (2021) & OWASP ASVS Level 2  
-> **Status:** 100% Remediated, Tested & Verified (All 74 Tests Passing)  
-
----
-
-## 1. Executive Summary
-
-A comprehensive, non-destructive white-box security assessment was conducted across the full stack of Settlevo, covering authentication, session lifecycle, multi-tenant database isolation, cryptographic storage, payment gateway webhooks, CSRF defenses, rate limiting, and cron triggers.
-
-All identified vulnerabilities have been remediated in the codebase and validated by automated regression test suites.
-
-```
-+---------------------------------------------------------------------------------+
-| SECURITY AUDIT SCORECARD                                                        |
-+---------------------------------------------------------------------------------+
-| Total Areas Evaluated:               20                                         |
-| Initial Vulnerabilities:             6 (2 Critical, 2 High, 2 Medium)           |
-| Vulnerabilities Remediated:          6 (100% Closure Rate)                      |
-| Regression Test Suite:               74 Automated Tests Passing                 |
-| OWASP ASVS Compliance Level:         Level 2 Verified                           |
-+---------------------------------------------------------------------------------+
-```
+> **Application Root:** `flowvo/`  
+> **Regression Verification:** Verified via `security-remediation.test.ts` (15 tests), `slice-d-security.test.ts` (9 tests), and full suite (`13 files, 90 tests passing`)
 
 ---
 
-## 2. Technical Control Review Matrix
+## 1. Security Controls Implemented
 
-| # | Security Control Domain | Standard | Architecture Implementation | Status |
-| :- | :--- | :--- | :--- | :--- |
-| **01** | Password Hashing & Entropy | OWASP A07 / ASVS V2 | `bcrypt` (12 rounds) + dummy hash against timing attacks | **PASS** |
-| **02** | Session Lifecycle | ASVS V3 | 256-bit cryptographically secure tokens; `httpOnly`, `sameSite: lax`, `secure` cookies | **PASS** |
-| **03** | Multi-Tenancy Scoping | OWASP A01 | Strict `businessId` foreign-key query binding on all mutations | **PASS** |
-| **04** | IDOR Defenses | OWASP A01 / ASVS V4 | High-entropy public tokens (`quoteToken`); internal IDs require authenticated ownership | **PASS** |
-| **05** | Paystack Webhook Integrity | OWASP A02 / ASVS V6 | HMAC-SHA512 verification via `crypto.timingSafeEqual`; missing header rejected (401) | **PASS** |
-| **06** | Stripe Webhook Integrity | OWASP A02 / ASVS V6 | HMAC-SHA256 signature verification; missing signature rejected (400) | **PASS** |
-| **07** | Resend Webhook Integrity | OWASP A01 | Bearer token / secret verification required for bounce events | **PASS** |
-| **08** | Sensitive Data Encryption | OWASP A02 / ASVS V6 | Bank details encrypted using AES-256-GCM; production key enforcement | **PASS** |
-| **09** | Rate Limiting & DoS Defense | OWASP A04 / ASVS V11 | In-memory token bucket on login, registration, and password recovery | **PASS** |
-| **10** | CSRF & Origin Validation | OWASP A01 / ASVS V4 | Origin / Referer header verification on state-changing API routes | **PASS** |
-| **11** | Cron Daemon Security | OWASP A01 | Mandatory `Authorization: Bearer <CRON_SECRET>` check on all cron routes | **PASS** |
-| **12** | Input Sanitization | OWASP A03 / ASVS V5 | Strict Zod validation schemas strip malicious payloads and enforce type safety | **PASS** |
-| **13** | Anti-Spam Honeypots | Bot Protection | Invisible `website` honeypot fields on public lead intake forms | **PASS** |
-| **14** | Content Security Policy | OWASP A05 / ASVS V14 | Strict security headers configured in middleware: X-Frame-Options, CSP, HSTS | **PASS** |
+| Domain | Mechanism | Code Location |
+| :--- | :--- | :--- |
+| **Password Hashing** | `bcrypt` cost factor 12 + dummy hash mitigation on missing emails | `flowvo/src/lib/auth.ts`, `flowvo/src/app/api/auth/login/route.ts` |
+| **Sessions** | 256-bit cryptographic tokens; `httpOnly`, `sameSite: "lax"`, `secure` in production | `flowvo/src/lib/auth.ts` |
+| **Multi-Tenant Isolation** | Server-side `businessId: session.user.businessId` scoping on every authenticated query & mutation | All authenticated API routes under `flowvo/src/app/api/` |
+| **Encryption at Rest** | AES-256-GCM encryption for `paymentDetails` and gateway secret keys; throws in production if `FIELD_ENCRYPTION_KEY` is missing | `flowvo/src/lib/security.ts` |
+| **CSRF / Same-Origin** | `isSameOrigin(request)` validation on authenticated mutations | `flowvo/src/lib/security.ts` |
+| **Webhook Verification** | Fail-closed HMAC-SHA512 (`x-paystack-signature`) for Paystack, Stripe signature validation, and Resend secret check | `flowvo/src/app/api/webhooks/*` |
+| **Payment Return Verification** | `?paid=true` redirects never mark an invoice `PAID` without server-side gateway verification (`verifyAndConfirmInvoiceReturnPayment`) | `flowvo/src/lib/invoice-payment.ts` |
+| **Public Token Isolation** | Public quote portals and receipt uploads require high-entropy `quoteToken`; unauthenticated internal IDs rejected | `flowvo/src/app/api/quotes/[id]/receipt/route.ts` |
+| **Upload & Input Validation** | Zod schemas across API routes; receipt uploads validate image magic bytes, MIME allowlist, and size limits | `flowvo/src/app/api/**` |
+| **Cron Protection** | `Authorization: Bearer <CRON_SECRET>` timing-safe check | `flowvo/src/app/api/cron/*` |
+| **Anti-Bot / Rate Limiting** | Honeypot `website` field, optional Cloudflare Turnstile verification, and in-memory rate limiting | `flowvo/src/app/api/enquiry/[businessSlug]/route.ts`, `flowvo/src/lib/rate-limit.ts` |
+| **Security Headers & Proxy** | Security response headers (CSP, `X-Frame-Options`, `X-Content-Type-Options`, etc.) while keeping PWA manifest/icons/SW publicly readable | `flowvo/src/proxy.ts`, `flowvo/src/lib/public-paths.ts`, `flowvo/next.config.ts` |
 
 ---
 
-## 3. Remediated Vulnerabilities & Verification Evidence
+## 2. Remediated Findings Summary
 
-### 3.1 Webhook Signature Bypass Vulnerability (Critical)
-- **Vulnerability:** Webhook handlers previously evaluated signatures conditionally (`if (secret && signature)`), permitting unauthenticated requests to bypass verification when signature headers were omitted.
-- **Remediation:** Enforced strict fail-closed signature verification. Any request missing headers or failing `timingSafeEqual` comparison is terminated with a `401 Unauthorized` or `400 Bad Request`.
-- **Test Evidence:** Verified in `flowvo/src/__tests__/security-remediation.test.ts` and `slice-a-payments.test.ts`.
+1. **Payment Return `?paid=true` Bypass:** Remediated by requiring server-verified gateway settlement via `verifyAndConfirmInvoiceReturnPayment` before marking any invoice `PAID`.
+2. **Webhook Signature Verification Bypass:** Enforced fail-closed signature verification when signature headers or secrets are missing.
+3. **Production Encryption Key Fallback:** Enforced explicit `FIELD_ENCRYPTION_KEY` presence in production instead of falling back silently.
+4. **Public Quote Receipt Upload IDOR & Validation:** Restricted unauthenticated uploads strictly to valid `quoteToken` matches and enforced file MIME/magic-byte & size checks.
+5. **Android WebAPK Installability Block:** Allowed `/manifest.json`, `/sw.js`, `/offline.html`, `/icons/*`, and `/` in `src/lib/public-paths.ts` so auth redirects do not block PWA metadata fetches.
 
-### 3.2 AES-256-GCM Fallback Key in Production (High)
-- **Vulnerability:** If `ENCRYPTION_KEY` was missing in production, the encryption utility fell back to a default development key.
-- **Remediation:** Enforced a startup check: in production (`NODE_ENV === 'production'`), a missing `ENCRYPTION_KEY` throws an immediate fatal error and prevents insecure storage.
+---
 
-### 3.3 IDOR in Public Receipt Upload (Medium)
-- **Vulnerability:** Public receipt submission allowed querying quotes by raw internal database ID without an active session.
-- **Remediation:** Enforced high-entropy `quoteToken` matching for public requests, ensuring only the quote's intended recipient can attach receipts.
+## 3. Known V1 Boundaries (Deferred to V2)
 
+- Rate limiting currently uses in-memory storage per serverless instance (`src/lib/rate-limit.ts`); distributed Redis rate limiting is planned for V2.
+- Security headers use static CSP rules rather than per-request CSP nonces.

@@ -76,6 +76,10 @@ export async function PATCH(
       total: newTotal,
       subtotal: newSubtotal,
       lineItems: newLineItems,
+      // Clear cached gateway payment link/reference so next dispatch generates one in the new currency
+      paymentLinkUrl: null,
+      paymentReference: null,
+      gatewayPaymentId: null,
     },
   });
 

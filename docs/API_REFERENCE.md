@@ -2,193 +2,104 @@
 
 > **Base URL (Local):** `http://localhost:3000/api`  
 > **Base URL (Production):** `https://<domain>/api`  
-> **Content-Type:** `application/json`  
+> **Content-Type:** `application/json`
 
 ---
 
 ## 1. Authentication Endpoints
 
-### 1.1 Register Business & User
+### 1.1 Register Business & Owner User
 - **Method:** `POST`
 - **Route:** `/api/auth/register`
-- **Access:** Public
+- **Access:** Public (Rate-limited; Same-Origin)
 - **Request Body:**
   ```json
   {
-    "businessName": "Apex Plumbing Services",
-    "name": "Isaac Oyebode",
-    "email": "isaac@apexplumbing.com",
-    "password": "SecurePassword123!",
-    "currency": "NGN",
-    "phone": "+2348012345678"
+    "businessName": "Yarn & Craft Studio",
+    "businessCategory": "CUSTOM_ORDERS",
+    "email": "owner@studio.com",
+    "password": "StrongPassword123!",
+    "confirmPassword": "StrongPassword123!"
   }
   ```
-- **Response (201 Created):**
-  ```json
-  {
-    "user": {
-      "id": "cly1234...",
-      "email": "isaac@apexplumbing.com",
-      "name": "Isaac Oyebode",
-      "role": "BUSINESS_OWNER",
-      "businessId": "cly5678..."
-    }
-  }
-  ```
+- **Behavior:** Hashes password (`bcrypt` 12 rounds), creates `Business` with starter category defaults (`workLabel`, `defaultBillingMode`, `servicePresets`) and `User`, and sets `httpOnly` cookie `flowvo_session`.
 
-### 1.2 User Login
-- **Method:** `POST`
-- **Route:** `/api/auth/login`
-- **Access:** Public
-- **Request Body:**
-  ```json
-  {
-    "email": "isaac@apexplumbing.com",
-    "password": "SecurePassword123!"
-  }
-  ```
-- **Response (200 OK):**
-  Sets `httpOnly`, `sameSite: "lax"`, `secure` session cookie (`flowvo_session`).
-
-### 1.3 Change Password
-- **Method:** `POST`
-- **Route:** `/api/auth/change-password`
-- **Access:** Authenticated (Requires valid session)
-- **Request Body:**
-  ```json
-  {
-    "currentPassword": "SecurePassword123!",
-    "newPassword": "NewStrongPassword456!"
-  }
-  ```
+### 1.2 Login / Logout / Password Reset / Change Password
+- `POST /api/auth/login` — Email/password login (`flowvo_session` cookie).
+- `POST /api/auth/logout` — Clears session row & cookie.
+- `POST /api/auth/forgot-password` — Generates 256-bit `PasswordResetToken` & dispatches reset email.
+- `POST /api/auth/reset-password` — Consumes reset token and updates password hash.
+- `POST /api/auth/change-password` — Authenticated password change.
 
 ---
 
-## 2. Public Enquiry & Portal Endpoints
+## 2. Public Enquiry & Customer Portals
 
 ### 2.1 Submit Public Customer Enquiry
 - **Method:** `POST`
 - **Route:** `/api/enquiry/[businessSlug]`
-- **Access:** Public (Honeypot protected)
+- **Access:** Public (Honeypot protected; optional Turnstile verification; IP rate-limited)
 - **Request Body:**
   ```json
   {
-    "name": "Babatunde Lawal",
-    "email": "customer@example.com",
-    "phone": "+2348098765432",
-    "serviceRequired": "Emergency Pipe Leak Repair",
-    "description": "Kitchen pipe leaking under the sink, needs immediate attention.",
-    "budgetPreference": "50000 - 100000",
+    "firstName": "Amaka",
+    "lastName": "Okafor",
+    "phone": "+2348030000000",
+    "email": "amaka@example.com",
+    "serviceType": "Custom Crochet Cardigan",
+    "description": "Cream & sage medium size, needed by Friday.",
+    "source": "Instagram / TikTok",
     "website": ""
   }
   ```
-- **Behavior:**
-  - Validates honeypot field (`website` must be empty).
-  - Creates a `Lead` record with `status: "NEW"`.
-  - Dispatches immediate customer acknowledgment email via Resend.
-  - Logs `LEAD_CREATED` to `ActivityLog`.
+- **Behavior:** Validates payload with Zod, creates `Lead` with `status: "NEW"`, emails acknowledgment + business notification, logs `ActivityLog`.
 
-### 2.2 Customer Quote Retrieval
-- **Method:** `GET`
-- **Route:** `/q/[quoteToken]`
-- **Access:** Public (Protected by 256-bit entropy token)
-- **Response:** Renders interactive customer quotation portal with line items, tax breakdown, and acceptance modal.
-
-### 2.3 Accept Quote
-- **Method:** `POST`
-- **Route:** `/api/quotes/[id]/accept`
-- **Access:** Public (Valid `quoteToken` required) or Authenticated Business Owner
-- **Request Body:**
-  ```json
-  {
-    "quoteToken": "3f4a8b...",
-    "acceptedBy": "Babatunde Lawal"
-  }
-  ```
-- **Behavior:**
-  - Transitions `Quote` to `ACCEPTED`.
-  - Transitions linked `Lead` to `WON`.
-  - Automatically provisions a new `Job` record in `SCHEDULED` status.
-
-### 2.4 Decline Quote
-- **Method:** `POST`
-- **Route:** `/api/quotes/[id]/decline`
-- **Request Body:**
-  ```json
-  {
-    "quoteToken": "3f4a8b...",
-    "reason": "Budget constraints"
-  }
-  ```
+### 2.2 Public Customer Quote Portals & Actions
+- `GET /q/[quoteToken]` — Server-rendered customer quotation page showing itemized lines, subtotal, discount, tax, delivery fee, notes, and acceptance controls.
+- `POST /api/quotes/[id]/accept` — Public (by `quoteToken`) or Authenticated (by quote `id`): transitions `Quote` -> `ACCEPTED`, `Lead` -> `WON`, creates `Job`. When `quote.billingMode === "ON_ACCEPT"`, immediately creates an `Invoice` + payment link; when `"ON_COMPLETE"`, defers invoice creation until work completion.
+- `POST /api/quotes/[id]/decline` — Public (by `quoteToken`) or Authenticated (by quote `id`): transitions `Quote` -> `DECLINED`, `Lead` -> `LOST`.
+- `POST /api/quotes/[id]/receipt` — Public (by `quoteToken`) or Authenticated (by quote `id`): records bank-transfer receipt proof (`senderName`, `bankName`, `reference`, optional image upload validated by magic bytes / MIME / max 2MB).
 
 ---
 
-## 3. Business Core Operations (Authenticated)
+## 3. Authenticated Business Operations
 
-### 3.1 Quotes Management
-- `POST /api/quotes` — Create draft quote with line items.
-- `POST /api/quotes/[id]/send` — Finalize and dispatch quote link to customer.
-- `POST /api/quotes/[id]/receipt` — Upload offline payment proof / deposit receipt.
+All routes below enforce active `getCurrentSession()`, strict `businessId` tenant scoping, and Same-Origin CSRF validation on mutations.
 
-### 3.2 Jobs Management
-- `PATCH /api/jobs/[id]` — Update job status (`SCHEDULED`, `IN_PROGRESS`, `COMPLETE`) or schedule date.
-  - *Automated Side-Effect:* Transitioning to `COMPLETE` immediately auto-drafts an `Invoice` with sequential numbering (`INV-XXX`).
+### 3.1 Leads / Customer Requests
+- `GET /api/leads` — Paginated lead listing supporting `?q=`, `?status=`, `?page=`, `?limit=`.
+- `POST /api/leads` — Manually create a lead (`customerName`, `phone`, `email`, `serviceType`, `description`, `source?`) from phone calls, DMs, WhatsApp, or walk-ins.
+- `PATCH /api/leads/[id]` — Update lead status manually.
 
-### 3.3 Invoices & Payments
-- `POST /api/invoices/[id]/send` — Send invoice with Paystack / Stripe checkout links.
-- `POST /api/invoices/[id]/paid` — Mark invoice as paid manually (for cash/bank transfer).
-- `POST /api/invoices/[id]/currency` — Switch invoice presentation currency.
+### 3.2 Quotes
+- `POST /api/quotes` — Create a `DRAFT` quote with server-computed `computeQuoteTotals` (`lineItems`, `discountPence`, `taxRateBps`, `deliveryFeePence`, `notes`, `billingMode`, `currency`).
+- `PATCH /api/quotes/[id]` — Edit a `DRAFT` quote's line items, fees, notes, currency, or `billingMode` (returns `409 Conflict` if not in `DRAFT`).
+- `POST /api/quotes/[id]/send` — Send quote via email (`channel: "email"`) or prepare WhatsApp send (`channel: "whatsapp"`), moving quote to `SENT`.
 
-### 3.4 Banking & Subaccounts (Paystack)
-- `GET /api/banks/nigeria` — Retrieve verified list of 280+ Nigerian financial institutions.
-- `POST /api/banks/resolve` — Verify NUBAN account number against selected bank code.
-- `POST /api/business/subaccount` — Create or update Paystack Subaccount for direct artisan split settlement.
+### 3.3 Orders & Jobs
+- `PATCH /api/jobs/[id]` — Update status (`SCHEDULED`, `IN_PROGRESS`, `COMPLETE`) or `scheduledDate`. When transitioned to `COMPLETE`, creates a draft `Invoice` (`INV-XXX`) if none exists yet, carrying over subtotal, discount, tax, delivery fee, notes, and currency.
 
----
+### 3.4 Invoices & Direct Billing
+- `POST /api/invoices` — Create a standalone direct draft `Invoice` (`customerName`, `customerEmail`, `lineItems`, `discountPence`, `taxRateBps`, `deliveryFeePence`, `notes`, `dueDays`, optional `leadId`) without requiring a prior quote/job.
+- `POST /api/invoices/[id]/send` — Generate Paystack/Stripe payment link (if enabled), send invoice email (`channel: "email"`) or mark WhatsApp send (`channel: "whatsapp"`), updating status to `SENT`.
+- `POST /api/invoices/[id]/paid` — Manually mark an invoice `PAID` and schedule review request.
+- `PATCH /api/invoices/[id]/currency` — Update invoice currency with optional FX conversion (`convertCurrency`).
 
-## 4. Webhook Handlers
-
-### 4.1 Paystack Webhook
-- **Method:** `POST`
-- **Route:** `/api/webhooks/paystack`
-- **Signature Header:** `x-paystack-signature`
-- **Verification:** HMAC-SHA512 using `PAYSTACK_SECRET_KEY`.
-- **Supported Events:**
-  - `charge.success`: Idempotently marks invoice as `PAID`, records payment audit log, and triggers Google Review request.
-
-### 4.2 Stripe Webhook
-- **Method:** `POST`
-- **Route:** `/api/webhooks/stripe`
-- **Signature Header:** `stripe-signature`
-- **Verification:** HMAC-SHA256 using `STRIPE_WEBHOOK_SECRET`.
-- **Supported Events:**
-  - `checkout.session.completed`: Marks associated invoice as `PAID` and triggers post-payment workflows.
-
-### 4.3 Resend Email Bounce Webhook
-- **Method:** `POST`
-- **Route:** `/api/webhooks/resend`
-- **Verification:** Bearer token or HMAC secret check.
-- **Supported Events:**
-  - `email.bounced`: Updates invoice delivery status to `BOUNCED` and surfaces warning banner on dashboard.
+### 3.5 Business Profile, Catalog & Banking
+- `PATCH /api/business/profile` — Update business details, `slug`, `businessCategory`, `workLabel`, `defaultBillingMode`, `servicePresets`, bank details (AES-256-GCM encrypted), gateway keys, logo, and reminder delays.
+- `POST /api/business/payment-test` — Verify Paystack/Stripe API keys.
+- `GET /api/banks/nigeria` — List Nigerian banks via Paystack.
+- `POST /api/banks/resolve` — Resolve NUBAN account holder name.
+- `POST /api/business/subaccount` — Create/update Paystack Subaccount for direct payouts.
+- `GET /api/live/status` — Poll workspace badge counts & live fingerprint.
 
 ---
 
-## 5. Background Automation Crons
+## 4. Webhooks & Scheduled Crons
 
-Crons are triggered by external schedulers (e.g., Vercel Cron, GitHub Actions) via `Authorization: Bearer <CRON_SECRET>`.
-
-### 5.1 Quote Follow-Up Daemon
-- **Route:** `GET /api/cron/quote-followup`
-- **Schedule:** Daily (`0 9 * * *`)
-- **Logic:** Identifies quotes in `SENT` status older than 3 days with no prior follow-up. Dispatches polite email reminder and logs activity.
-
-### 5.2 Overdue Invoice Daemon
-- **Route:** `GET /api/cron/invoice-overdue`
-- **Schedule:** Daily (`0 8 * * *`)
-- **Logic:** Transitions past-due `SENT` invoices to `OVERDUE` status and alerts operator.
-
-### 5.3 Review Request Daemon
-- **Route:** `GET /api/cron/review-reminder`
-- **Schedule:** Daily (`0 10 * * *`)
-- **Logic:** Identifies review requests in `SENT` status > 4 days old with no response. Sends a friendly follow-up request (respects customer unsubscribe status).
-
+- `POST /api/webhooks/paystack` — Fail-closed `x-paystack-signature` HMAC-SHA512 check (`charge.success`).
+- `POST /api/webhooks/stripe` — Fail-closed `stripe-signature` verification (`checkout.session.completed`).
+- `POST /api/webhooks/resend` — Verified bounce webhook (`email.bounced`) setting `emailDeliveryStatus: "BOUNCED"`.
+- `GET /api/cron/quote-followup` — Bearer `CRON_SECRET` protected stalled-quote reminder cron.
+- `GET /api/cron/invoice-overdue` — Bearer `CRON_SECRET` protected past-due invoice transition cron.
+- `GET /api/cron/review-reminder` — Bearer `CRON_SECRET` protected post-payment review reminder cron (`GET /api/health` for uptime checks).

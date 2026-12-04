@@ -4,6 +4,8 @@ import { redirect } from "next/navigation";
 import { getCurrentSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { QuoteEditor } from "./QuoteEditor";
+import { parseServicePresets, type BillingMode } from "@/lib/business-presets";
+import { NewLeadModal } from "@/app/(app)/leads/NewLeadModal";
 import { ArrowLeft, UserCheck } from "lucide-react";
 
 export const metadata: Metadata = { title: "New Quote — Settlevo" };
@@ -32,9 +34,17 @@ export default async function NewQuotePage({ searchParams }: PageProps) {
 
   const business = await prisma.business.findUnique({
     where: { id: session.user.businessId },
-    select: { currency: true },
+    select: {
+      currency: true,
+      businessCategory: true,
+      defaultBillingMode: true,
+      servicePresets: true,
+    },
   });
   const businessCurrency = business?.currency || "NGN";
+  const presets = parseServicePresets(business?.servicePresets, business?.businessCategory);
+  const defaultBillingMode: BillingMode =
+    business?.defaultBillingMode === "ON_ACCEPT" ? "ON_ACCEPT" : "ON_COMPLETE";
 
   // If no lead found by param, fetch recent leads to offer selection
   const availableLeads = !lead
@@ -54,7 +64,7 @@ export default async function NewQuotePage({ searchParams }: PageProps) {
           className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text)] transition-colors"
         >
           <ArrowLeft className="w-3.5 h-3.5" />
-          <span>{leadId ? "Back to Lead" : "Back to Quotes"}</span>
+          <span>{leadId ? "Back to Request" : "Back to Quotes"}</span>
         </Link>
       </div>
 
@@ -63,7 +73,7 @@ export default async function NewQuotePage({ searchParams }: PageProps) {
           Create New Quote
         </h1>
         <p className="mt-1 text-sm text-[var(--color-text-secondary)]">
-          Build an itemized quote for your customer with zero re-entry of customer data.
+          Build an itemized quote using your saved catalog items, optional fees, and payment timing.
         </p>
       </div>
 
@@ -77,22 +87,27 @@ export default async function NewQuotePage({ searchParams }: PageProps) {
             serviceType: lead.serviceType,
           }}
           currency={businessCurrency}
+          presets={presets}
+          defaultBillingMode={defaultBillingMode}
         />
       ) : (
         <div className="bg-[var(--color-surface)] border border-[var(--color-border)] rounded-[var(--radius-lg)] p-6 shadow-[var(--shadow-card)] space-y-4">
-          <h2 className="text-sm font-semibold text-[var(--color-text)]">
-            Select an enquiry / lead to quote:
-          </h2>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold text-[var(--color-text)]">
+              Select a customer request to quote:
+            </h2>
+            <NewLeadModal triggerLabel="Add Customer Manually" redirectOnSuccess={false} />
+          </div>
           {availableLeads.length === 0 ? (
-            <div className="text-center py-8">
-              <p className="text-xs text-[var(--color-text-muted)] mb-4">
-                You have no enquiries in your database yet.
+            <div className="text-center py-8 space-y-3">
+              <p className="text-xs text-[var(--color-text-muted)]">
+                You have no customer requests yet. Add a customer above or share your request link.
               </p>
               <Link
                 href="/leads"
-                className="px-4 py-2 bg-[var(--color-primary)] text-white text-xs font-semibold rounded-[var(--radius-md)]"
+                className="inline-flex px-4 py-2 bg-[var(--color-primary)] text-white text-xs font-semibold rounded-[var(--radius-md)]"
               >
-                Go to Leads
+                Go to Requests
               </Link>
             </div>
           ) : (

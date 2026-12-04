@@ -80,20 +80,18 @@ export async function POST(
     };
   }
 
-  // If already accepted, return existing invoice and payment link info
+  // If already accepted, return existing job/invoice and payment link info (if upfront billing or invoice exists)
   if (quote.status === "ACCEPTED") {
-    let invoice = quote.invoices[0];
-    if (invoice) {
-      if (!invoice.paymentLinkUrl) {
-        const linkRes = await generateInvoicePaymentLink({
-          invoice,
-          business: quote.business,
-          origin,
-          callbackPath: `/q/${quote.quoteToken}?paid=true`,
-        });
-        if (linkRes.paymentLinkUrl) {
-          invoice.paymentLinkUrl = linkRes.paymentLinkUrl;
-        }
+    const invoice = quote.invoices[0] || null;
+    if (invoice && !invoice.paymentLinkUrl) {
+      const linkRes = await generateInvoicePaymentLink({
+        invoice,
+        business: quote.business,
+        origin,
+        callbackPath: `/q/${quote.quoteToken}?paid=true`,
+      });
+      if (linkRes.paymentLinkUrl) {
+        invoice.paymentLinkUrl = linkRes.paymentLinkUrl;
       }
     }
 
@@ -104,16 +102,20 @@ export async function POST(
       message: "Quote is already accepted",
       quote,
       invoice,
-      payment: {
-        invoiceId: invoice?.id,
-        invoiceNumber: invoice?.invoiceNumber,
-        status: invoice?.status || "SENT",
-        paymentLinkUrl: invoice?.paymentLinkUrl || null,
-        total: quote.total,
-        currency: quoteCurrency,
-        totalFormatted: formatAmount(quote.total, quoteCurrency),
-        ...bank,
-      },
+      billingMode: quote.billingMode || "ON_COMPLETE",
+      payment: invoice
+        ? {
+            invoiceId: invoice.id,
+            invoiceNumber: invoice.invoiceNumber,
+            invoiceStatus: invoice.status || "SENT",
+            paymentLinkUrl: invoice.paymentLinkUrl || null,
+            paymentReference: invoice.paymentReference || null,
+            total: quote.total,
+            currency: quoteCurrency,
+            totalFormatted: formatAmount(quote.total, quoteCurrency),
+            ...bank,
+          }
+        : null,
     });
   }
 
@@ -166,9 +168,11 @@ export async function POST(
     });
   }
 
-  // Find or auto-create Invoice so customer can pay immediately
-  let invoice = quote.invoices[0];
-  if (!invoice) {
+  // Only create an invoice immediately when the quote uses ON_ACCEPT billing.
+  // For ON_COMPLETE quotes, the invoice is auto-drafted when the job/order is completed.
+  const billingMode = quote.billingMode || "ON_COMPLETE";
+  let invoice = quote.invoices[0] || null;
+  if (billingMode === "ON_ACCEPT" && !invoice) {
     const invoiceNumber = await getNextInvoiceNumber(quote.businessId);
     const dueDate = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000); // 30 days
 
@@ -182,9 +186,14 @@ export async function POST(
         customerEmail: quote.lead.email,
         invoiceNumber,
         lineItems: quote.lineItems,
-        subtotal: quote.total,
+        subtotal: quote.subtotal,
+        discountPence: quote.discountPence || 0,
+        taxRateBps: quote.taxRateBps || 0,
+        taxPence: quote.taxPence || 0,
+        deliveryFeePence: quote.deliveryFeePence || 0,
         total: quote.total,
         currency: quoteCurrency,
+        notes: quote.notes || null,
         status: "SENT",
         dueDate,
       },
@@ -207,7 +216,7 @@ export async function POST(
     });
   }
 
-  // Generate online payment link (Paystack / Stripe)
+  // Generate online payment link (Paystack / Stripe) if an invoice was created
   if (invoice && !invoice.paymentLinkUrl) {
     const paymentLinkRes = await generateInvoicePaymentLink({
       invoice,
@@ -242,16 +251,20 @@ export async function POST(
     quote: updatedQuote,
     job,
     invoice,
-    payment: {
-      invoiceId: invoice.id,
-      invoiceNumber: invoice.invoiceNumber,
-      status: invoice.status,
-      paymentLinkUrl: invoice.paymentLinkUrl || null,
-      total: quote.total,
-      currency: quoteCurrency,
-      totalFormatted: formatAmount(quote.total, quoteCurrency),
-      ...bank,
-    },
+    billingMode,
+    payment: invoice
+      ? {
+          invoiceId: invoice.id,
+          invoiceNumber: invoice.invoiceNumber,
+          invoiceStatus: invoice.status,
+          paymentLinkUrl: invoice.paymentLinkUrl || null,
+          paymentReference: invoice.paymentReference || null,
+          total: quote.total,
+          currency: quoteCurrency,
+          totalFormatted: formatAmount(quote.total, quoteCurrency),
+          ...bank,
+        }
+      : null,
   });
 }
 

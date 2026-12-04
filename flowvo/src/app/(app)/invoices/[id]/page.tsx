@@ -260,6 +260,36 @@ export default async function InvoiceDetailPage({ params }: PageProps) {
                       {subtotalFormatted}
                     </td>
                   </tr>
+                  {invoice.discountPence > 0 && (
+                    <tr className="text-xs font-medium text-[var(--color-primary)]">
+                      <td colSpan={3} className="py-1 pr-4 text-right">
+                        Discount
+                      </td>
+                      <td className="py-1 pl-4 text-right font-mono">
+                        -{formatAmount(invoice.discountPence, currency)}
+                      </td>
+                    </tr>
+                  )}
+                  {invoice.taxPence > 0 && (
+                    <tr className="text-xs font-medium text-[var(--color-text-secondary)]">
+                      <td colSpan={3} className="py-1 pr-4 text-right">
+                        Tax ({(invoice.taxRateBps / 100).toFixed(invoice.taxRateBps % 100 === 0 ? 0 : 1)}%)
+                      </td>
+                      <td className="py-1 pl-4 text-right font-mono text-[var(--color-text)]">
+                        {formatAmount(invoice.taxPence, currency)}
+                      </td>
+                    </tr>
+                  )}
+                  {invoice.deliveryFeePence > 0 && (
+                    <tr className="text-xs font-medium text-[var(--color-text-secondary)]">
+                      <td colSpan={3} className="py-1 pr-4 text-right">
+                        Delivery / Logistics Fee
+                      </td>
+                      <td className="py-1 pl-4 text-right font-mono text-[var(--color-text)]">
+                        {formatAmount(invoice.deliveryFeePence, currency)}
+                      </td>
+                    </tr>
+                  )}
                   <tr className="text-sm font-bold">
                     <td colSpan={3} className="py-2 pr-4 text-right text-[var(--color-text)]">
                       Total Due
@@ -271,6 +301,12 @@ export default async function InvoiceDetailPage({ params }: PageProps) {
                 </tfoot>
               </table>
             </div>
+            {invoice.notes && (
+              <div className="p-3 rounded-[var(--radius-md)] bg-[var(--color-surface-muted)] border border-[var(--color-border)] text-xs text-[var(--color-text-secondary)]">
+                <span className="font-semibold text-[var(--color-text)] block mb-1">Terms &amp; Notes</span>
+                <p className="whitespace-pre-wrap">{invoice.notes}</p>
+              </div>
+            )}
           </div>
 
           {/* Payment Instructions Card */}

@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getCurrentSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { formatAmount, calculateMultiCurrencyTotals } from "@/lib/currency";
 import { InvoicesView, type InvoiceItemData } from "./InvoicesView";
-import { AlertTriangle, CheckCircle2 } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Plus } from "lucide-react";
 
 export const metadata: Metadata = { title: "Invoices — Settlevo" };
 
@@ -95,8 +96,18 @@ export default async function InvoicesPage() {
             </span>
           </div>
           <p className="mt-1 text-sm text-[var(--color-text-secondary)]">
-            Auto-drafted upon job completion. Review, email, and track payment receipts.
+            Create invoices directly or generate automatically from accepted quotes and completed work.
           </p>
+        </div>
+
+        <div>
+          <Link
+            href="/invoices/new"
+            className="inline-flex items-center gap-1.5 px-4 h-10 bg-[var(--color-primary)] hover:bg-[var(--color-primary-hover)] text-white text-xs font-semibold rounded-[var(--radius-md)] transition-colors shadow-sm"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Direct Invoice</span>
+          </Link>
         </div>
       </div>
 

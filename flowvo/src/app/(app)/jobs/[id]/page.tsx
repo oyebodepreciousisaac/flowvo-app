@@ -6,6 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { StatusChip } from "@/components/ui/StatusChip";
 import { ActivityTimeline } from "@/components/ActivityTimeline";
 import { formatAmount } from "@/lib/currency";
+import { getWorkLabelSingular } from "@/lib/business-presets";
 import { LineItem } from "@/lib/email-templates/quote-email";
 import { JobScheduleEditor } from "./JobScheduleEditor";
 import { ArrowLeft, Clock, Phone, Mail } from "lucide-react";
@@ -62,6 +63,8 @@ export default async function JobDetailPage({ params }: PageProps) {
   }
 
   const amountFormatted = formatAmount(job.amount, job.currency || "NGN");
+  const workLabel = session.user.business?.workLabel || "Orders & Jobs";
+  const workLabelSingular = getWorkLabelSingular(workLabel);
 
   return (
     <div className="space-y-6">
@@ -72,7 +75,7 @@ export default async function JobDetailPage({ params }: PageProps) {
           className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text)] transition-colors"
         >
           <ArrowLeft className="w-3.5 h-3.5" />
-          <span>Back to Jobs</span>
+          <span>Back to {workLabel}</span>
         </Link>
       </div>
 
@@ -93,7 +96,7 @@ export default async function JobDetailPage({ params }: PageProps) {
 
           <div className="text-right">
             <span className="block text-xs uppercase font-semibold text-[var(--color-text-muted)]">
-              Job Value
+              {workLabelSingular} Value
             </span>
             <span className="font-mono text-2xl font-bold text-[var(--color-primary)]">
               {amountFormatted}
@@ -109,6 +112,7 @@ export default async function JobDetailPage({ params }: PageProps) {
           initialStatus={job.status}
           amountFormatted={amountFormatted}
           invoiceId={job.invoices[0]?.id}
+          workLabelSingular={workLabelSingular}
         />
       </div>
 

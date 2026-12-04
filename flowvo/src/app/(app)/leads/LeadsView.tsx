@@ -2,12 +2,11 @@
 
 import React, { useState, useMemo } from "react";
 import Link from "next/link";
-import { StatusChip } from "@/components/ui/StatusChip";
+import { StatusChip, type StatusType } from "@/components/ui/StatusChip";
 import {
   Search,
   Filter,
   X,
-  UserPlus,
   Phone,
   Mail,
   FileText,
@@ -43,10 +42,11 @@ const STATUS_CATEGORIES = [
   { key: "LOST", label: "Lost", color: "bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300" },
 ] as const;
 
-export function LeadsView({ initialLeads, businessSlug }: LeadsViewProps) {
+export function LeadsView({ initialLeads }: LeadsViewProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedStatus, setSelectedStatus] = useState<string>("ALL");
   const [isFilterModalOpen, setIsFilterModalOpen] = useState(false);
+  const [visibleCount, setVisibleCount] = useState(25);
 
   // Compute counts per category
   const counts = useMemo(() => {
@@ -111,7 +111,7 @@ export function LeadsView({ initialLeads, businessSlug }: LeadsViewProps) {
             className="flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text)] hover:border-[var(--color-primary)] hover:text-[var(--color-primary)] transition-colors cursor-pointer shadow-2xs"
           >
             <SlidersHorizontal className="w-3.5 h-3.5" />
-            <span>Categories</span>
+            <span>{selectedStatus === "ALL" ? "Categories" : activeCategory.label}</span>
             {selectedStatus !== "ALL" && (
               <span className="w-2 h-2 rounded-full bg-[var(--color-primary)]" />
             )}
@@ -119,15 +119,18 @@ export function LeadsView({ initialLeads, businessSlug }: LeadsViewProps) {
         </div>
       </div>
 
-      {/* Horizontal Status Filter Tabs */}
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none text-xs font-medium border-b border-[var(--color-border)]">
+      {/* Horizontal Status Filter Tabs (Desktop only — Mobile uses clean Filter Modal trigger) */}
+      <div className="hidden sm:flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none text-xs font-medium border-b border-[var(--color-border)]">
         {STATUS_CATEGORIES.map((cat) => {
           const isSelected = selectedStatus === cat.key;
           const count = counts[cat.key] || 0;
           return (
             <button
               key={cat.key}
-              onClick={() => setSelectedStatus(cat.key)}
+              onClick={() => {
+                setSelectedStatus(cat.key);
+                setVisibleCount(25);
+              }}
               className={`px-3 py-2 rounded-lg flex items-center gap-1.5 whitespace-nowrap transition-all cursor-pointer ${
                 isSelected
                   ? "bg-[var(--color-primary)] text-white font-semibold shadow-2xs"
@@ -200,8 +203,9 @@ export function LeadsView({ initialLeads, businessSlug }: LeadsViewProps) {
           )}
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {filteredLeads.map((lead) => {
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {filteredLeads.slice(0, visibleCount).map((lead) => {
             const isLost = lead.status === "LOST";
             const isWon = lead.status === "WON";
             const isQuoted = lead.status === "QUOTED";
@@ -216,7 +220,7 @@ export function LeadsView({ initialLeads, businessSlug }: LeadsViewProps) {
                 <div>
                   {/* Top row: Status chip & Date */}
                   <div className="flex items-center justify-between gap-2 mb-3">
-                    <StatusChip status={lead.status as any} />
+                    <StatusChip status={lead.status as StatusType} />
                     <span className="text-[11px] text-[var(--color-text-muted)]">
                       {new Date(lead.createdAt).toLocaleDateString("en-GB", {
                         day: "numeric",
@@ -305,6 +309,18 @@ export function LeadsView({ initialLeads, businessSlug }: LeadsViewProps) {
               </div>
             );
           })}
+          </div>
+          {filteredLeads.length > visibleCount && (
+            <div className="flex justify-center pt-2">
+              <button
+                type="button"
+                onClick={() => setVisibleCount((prev) => prev + 25)}
+                className="px-5 py-2.5 text-xs font-semibold rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] hover:bg-[var(--color-surface-muted)] text-[var(--color-text)] transition-colors cursor-pointer"
+              >
+                Show more ({filteredLeads.length - visibleCount} remaining)
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -386,3 +402,4 @@ export function LeadsView({ initialLeads, businessSlug }: LeadsViewProps) {
     </div>
   );
 }
+

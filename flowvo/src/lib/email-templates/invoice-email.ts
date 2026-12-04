@@ -7,6 +7,12 @@ export function invoiceEmailHtml({
   customerName,
   businessName,
   lineItems,
+  subtotalPence,
+  discountPence = 0,
+  taxRateBps = 0,
+  taxPence = 0,
+  deliveryFeePence = 0,
+  notes,
   totalPence,
   dueDate,
   paymentDetails,
@@ -18,6 +24,12 @@ export function invoiceEmailHtml({
   customerName: string;
   businessName: string;
   lineItems: LineItem[];
+  subtotalPence?: number;
+  discountPence?: number;
+  taxRateBps?: number;
+  taxPence?: number;
+  deliveryFeePence?: number;
+  notes?: string | null;
   totalPence: number;
   dueDate: Date;
   paymentDetails?: string | null;
@@ -124,7 +136,7 @@ export function invoiceEmailHtml({
       Hi ${firstName},
     </p>
     <p style="margin: 0 0 24px; font-size: 15px; color: #4a5150;">
-      Thank you for your business. Please find attached the itemized invoice for completed work. Payment is due by <strong>${dueDateStr}</strong>.
+      Thank you for your business. Please find your itemized invoice below. Payment is due by <strong>${dueDateStr}</strong>.
     </p>
 
     <table style="width: 100%; border-collapse: collapse; margin-bottom: 24px;">
@@ -158,6 +170,38 @@ export function invoiceEmailHtml({
           .join("")}
       </tbody>
       <tfoot>
+        ${
+          (discountPence > 0 || taxPence > 0 || deliveryFeePence > 0) && typeof subtotalPence === "number"
+            ? `<tr>
+          <td colspan="3" style="padding: 8px 12px 4px; text-align: right; font-size: 13px; color: #4a5150;">Subtotal:</td>
+          <td style="padding: 8px 12px 4px; text-align: right; font-size: 13px; font-weight: 600; color: #1a1d1a; white-space: nowrap;">${formatAmount(subtotalPence, currency)}</td>
+        </tr>`
+            : ""
+        }
+        ${
+          discountPence > 0
+            ? `<tr>
+          <td colspan="3" style="padding: 4px 12px; text-align: right; font-size: 13px; color: #1e7a6a;">Discount:</td>
+          <td style="padding: 4px 12px; text-align: right; font-size: 13px; font-weight: 600; color: #1e7a6a; white-space: nowrap;">-${formatAmount(discountPence, currency)}</td>
+        </tr>`
+            : ""
+        }
+        ${
+          taxPence > 0
+            ? `<tr>
+          <td colspan="3" style="padding: 4px 12px; text-align: right; font-size: 13px; color: #4a5150;">Tax (${(taxRateBps / 100).toFixed(taxRateBps % 100 === 0 ? 0 : 1)}%):</td>
+          <td style="padding: 4px 12px; text-align: right; font-size: 13px; font-weight: 600; color: #1a1d1a; white-space: nowrap;">${formatAmount(taxPence, currency)}</td>
+        </tr>`
+            : ""
+        }
+        ${
+          deliveryFeePence > 0
+            ? `<tr>
+          <td colspan="3" style="padding: 4px 12px; text-align: right; font-size: 13px; color: #4a5150;">Delivery / Logistics:</td>
+          <td style="padding: 4px 12px; text-align: right; font-size: 13px; font-weight: 600; color: #1a1d1a; white-space: nowrap;">${formatAmount(deliveryFeePence, currency)}</td>
+        </tr>`
+            : ""
+        }
         <tr>
           <td colspan="3" class="table-footer-label" style="padding: 14px 12px; text-align: right; font-size: 15px; font-weight: 700; color: #1a1d1a;">
             Total Due:
@@ -168,6 +212,12 @@ export function invoiceEmailHtml({
         </tr>
       </tfoot>
     </table>
+
+    ${
+      notes
+        ? `<div style="background-color: #f7f8f7; border: 1px solid #d8dcdb; border-radius: 6px; padding: 12px 16px; margin: 0 0 20px; font-size: 13px; color: #4a5150; white-space: pre-wrap;"><strong>Notes:</strong> ${escapeHtml(notes)}</div>`
+        : ""
+    }
 
     ${
       actionUrl
@@ -203,6 +253,12 @@ export function invoiceEmailText({
   customerName,
   businessName,
   lineItems,
+  subtotalPence,
+  discountPence = 0,
+  taxRateBps = 0,
+  taxPence = 0,
+  deliveryFeePence = 0,
+  notes,
   totalPence,
   dueDate,
   paymentDetails,
@@ -214,6 +270,12 @@ export function invoiceEmailText({
   customerName: string;
   businessName: string;
   lineItems: LineItem[];
+  subtotalPence?: number;
+  discountPence?: number;
+  taxRateBps?: number;
+  taxPence?: number;
+  deliveryFeePence?: number;
+  notes?: string | null;
   totalPence: number;
   dueDate: Date;
   paymentDetails?: string | null;
@@ -235,17 +297,26 @@ export function invoiceEmailText({
     )
     .join("\n");
 
+  const extraLines: string[] = [];
+  if ((discountPence > 0 || taxPence > 0 || deliveryFeePence > 0) && typeof subtotalPence === "number") {
+    extraLines.push(`Subtotal: ${formatAmount(subtotalPence, currency)}`);
+  }
+  if (discountPence > 0) extraLines.push(`Discount: -${formatAmount(discountPence, currency)}`);
+  if (taxPence > 0) extraLines.push(`Tax (${(taxRateBps / 100).toFixed(taxRateBps % 100 === 0 ? 0 : 1)}%): ${formatAmount(taxPence, currency)}`);
+  if (deliveryFeePence > 0) extraLines.push(`Delivery / Logistics: ${formatAmount(deliveryFeePence, currency)}`);
+
   const actionUrl = viewInvoiceUrl || paymentLinkUrl;
 
   return `Invoice ${invoiceNumber} from ${businessName}
 
 Hi ${firstName},
 
-Thank you for your business. Please find below the itemized invoice for completed work. Payment is due by ${dueDateStr}.
+Thank you for your business. Please find your itemized invoice below. Payment is due by ${dueDateStr}.
 
 ${itemsText}
 
-Total Due: ${formatAmount(totalPence, currency)}
+${extraLines.length > 0 ? extraLines.join("\n") + "\n" : ""}Total Due: ${formatAmount(totalPence, currency)}
+${notes ? `\nNotes: ${notes}\n` : ""}
 
 ${actionUrl ? `View & Pay Invoice Online:\n${actionUrl}\n\n` : ""}${paymentDetails ? `Direct Bank Transfer Details:\n${paymentDetails}\n\n` : ""}If you have questions, reply directly to this email.
 

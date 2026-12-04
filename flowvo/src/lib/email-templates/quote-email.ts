@@ -17,6 +17,12 @@ export function quoteEmailHtml({
   customerName,
   businessName,
   lineItems,
+  subtotalPence,
+  discountPence = 0,
+  taxRateBps = 0,
+  taxPence = 0,
+  deliveryFeePence = 0,
+  notes,
   totalPence,
   acceptUrl,
   currency = "GBP",
@@ -24,6 +30,12 @@ export function quoteEmailHtml({
   customerName: string;
   businessName: string;
   lineItems: LineItem[];
+  subtotalPence?: number;
+  discountPence?: number;
+  taxRateBps?: number;
+  taxPence?: number;
+  deliveryFeePence?: number;
+  notes?: string | null;
   totalPence: number;
   acceptUrl: string;
   currency?: string;
@@ -149,6 +161,38 @@ export function quoteEmailHtml({
           .join("")}
       </tbody>
       <tfoot>
+        ${
+          (discountPence > 0 || taxPence > 0 || deliveryFeePence > 0) && typeof subtotalPence === "number"
+            ? `<tr>
+          <td colspan="3" style="padding: 8px 12px 4px; text-align: right; font-size: 13px; color: #4a5150;">Subtotal:</td>
+          <td style="padding: 8px 12px 4px; text-align: right; font-size: 13px; font-weight: 600; color: #1a1d1a; white-space: nowrap;">${formatPence(subtotalPence, currency)}</td>
+        </tr>`
+            : ""
+        }
+        ${
+          discountPence > 0
+            ? `<tr>
+          <td colspan="3" style="padding: 4px 12px; text-align: right; font-size: 13px; color: #1e7a6a;">Discount:</td>
+          <td style="padding: 4px 12px; text-align: right; font-size: 13px; font-weight: 600; color: #1e7a6a; white-space: nowrap;">-${formatPence(discountPence, currency)}</td>
+        </tr>`
+            : ""
+        }
+        ${
+          taxPence > 0
+            ? `<tr>
+          <td colspan="3" style="padding: 4px 12px; text-align: right; font-size: 13px; color: #4a5150;">Tax (${(taxRateBps / 100).toFixed(taxRateBps % 100 === 0 ? 0 : 1)}%):</td>
+          <td style="padding: 4px 12px; text-align: right; font-size: 13px; font-weight: 600; color: #1a1d1a; white-space: nowrap;">${formatPence(taxPence, currency)}</td>
+        </tr>`
+            : ""
+        }
+        ${
+          deliveryFeePence > 0
+            ? `<tr>
+          <td colspan="3" style="padding: 4px 12px; text-align: right; font-size: 13px; color: #4a5150;">Delivery / Logistics:</td>
+          <td style="padding: 4px 12px; text-align: right; font-size: 13px; font-weight: 600; color: #1a1d1a; white-space: nowrap;">${formatPence(deliveryFeePence, currency)}</td>
+        </tr>`
+            : ""
+        }
         <tr>
           <td colspan="3" class="table-footer-label" style="padding: 14px 12px; text-align: right; font-size: 15px; font-weight: 700; color: #1a1d1a;">
             Total:
@@ -159,6 +203,12 @@ export function quoteEmailHtml({
         </tr>
       </tfoot>
     </table>
+
+    ${
+      notes
+        ? `<div style="background-color: #f7f8f7; border: 1px solid #d8dcdb; border-radius: 6px; padding: 12px 16px; margin: 0 0 20px; font-size: 13px; color: #4a5150; white-space: pre-wrap;"><strong>Notes:</strong> ${escapeHtml(notes)}</div>`
+        : ""
+    }
 
     <div style="text-align: center; margin: 32px 0 24px;">
       <a href="${acceptUrl}" class="cta-btn" style="display: inline-block; background-color: #1e7a6a; color: #ffffff; text-decoration: none; padding: 14px 32px; font-size: 15px; font-weight: 700; border-radius: 6px; box-sizing: border-box;">
@@ -178,6 +228,12 @@ export function quoteEmailText({
   customerName,
   businessName,
   lineItems,
+  subtotalPence,
+  discountPence = 0,
+  taxRateBps = 0,
+  taxPence = 0,
+  deliveryFeePence = 0,
+  notes,
   totalPence,
   acceptUrl,
   currency = "GBP",
@@ -185,6 +241,12 @@ export function quoteEmailText({
   customerName: string;
   businessName: string;
   lineItems: LineItem[];
+  subtotalPence?: number;
+  discountPence?: number;
+  taxRateBps?: number;
+  taxPence?: number;
+  deliveryFeePence?: number;
+  notes?: string | null;
   totalPence: number;
   acceptUrl: string;
   currency?: string;
@@ -198,6 +260,14 @@ export function quoteEmailText({
     )
     .join("\n");
 
+  const extraLines: string[] = [];
+  if ((discountPence > 0 || taxPence > 0 || deliveryFeePence > 0) && typeof subtotalPence === "number") {
+    extraLines.push(`Subtotal: ${formatPence(subtotalPence, currency)}`);
+  }
+  if (discountPence > 0) extraLines.push(`Discount: -${formatPence(discountPence, currency)}`);
+  if (taxPence > 0) extraLines.push(`Tax (${(taxRateBps / 100).toFixed(taxRateBps % 100 === 0 ? 0 : 1)}%): ${formatPence(taxPence, currency)}`);
+  if (deliveryFeePence > 0) extraLines.push(`Delivery / Logistics: ${formatPence(deliveryFeePence, currency)}`);
+
   return `Quote from ${businessName}
 
 Hi ${firstName},
@@ -206,8 +276,8 @@ Thank you for your enquiry. We are pleased to provide the following quote:
 
 ${itemsText}
 
-Total: ${formatPence(totalPence, currency)}
-
+${extraLines.length > 0 ? extraLines.join("\n") + "\n" : ""}Total: ${formatPence(totalPence, currency)}
+${notes ? `\nNotes: ${notes}\n` : ""}
 To review and accept this quote, visit:
 ${acceptUrl}
 

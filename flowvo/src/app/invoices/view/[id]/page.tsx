@@ -6,6 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { decryptField } from "@/lib/security";
 import { formatAmount } from "@/lib/currency";
 import { parseBusinessBankDetails } from "@/lib/bank-details";
+import { verifyAndConfirmInvoiceReturnPayment } from "@/lib/invoice-payment";
 import { LineItem } from "@/lib/email-templates/quote-email";
 import { StatusChip } from "@/components/ui/StatusChip";
 import { CustomerInvoicePaymentCard } from "./CustomerInvoicePaymentCard";
@@ -23,7 +24,13 @@ import {
 
 interface PageProps {
   params: Promise<{ id: string }>;
-  searchParams?: Promise<{ paid?: string; canceled?: string }>;
+  searchParams?: Promise<{
+    paid?: string;
+    canceled?: string;
+    reference?: string;
+    trxref?: string;
+    session_id?: string;
+  }>;
 }
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
@@ -59,35 +66,33 @@ export default async function PublicInvoiceViewPage({ params, searchParams }: Pa
     notFound();
   }
 
-  // If returning from successful online payment gateway and not yet marked paid in DB, update idempotently
+  // Verify gateway settlement server-side before marking paid (never trust ?paid=true alone)
   let effectiveStatus = invoice.status;
   let effectivePaidAt = invoice.paidAt;
+  const origin = process.env.NEXTAUTH_URL || "http://localhost:3000";
 
   if (isPaidReturn && invoice.status !== "PAID") {
     try {
-      const updated = await prisma.invoice.update({
-        where: { id: invoice.id },
-        data: {
-          status: "PAID",
-          paidAt: new Date(),
-        },
+      const verifyResult = await verifyAndConfirmInvoiceReturnPayment({
+        invoiceId: invoice.id,
+        reference: search.reference,
+        trxref: search.trxref,
+        sessionId: search.session_id,
+        origin,
       });
-      effectiveStatus = updated.status;
-      effectivePaidAt = updated.paidAt;
 
-      // Log activity
-      await prisma.activityLog.create({
-        data: {
-          businessId: invoice.businessId,
-          invoiceId: invoice.id,
-          entityType: "invoice",
-          entityId: invoice.id,
-          eventType: "invoice.paid",
-          detail: `Invoice ${invoice.invoiceNumber} marked PAID via online payment return.`,
-        },
-      });
+      if (verifyResult.verified) {
+        const refreshed = await prisma.invoice.findUnique({
+          where: { id: invoice.id },
+          select: { status: true, paidAt: true },
+        });
+        if (refreshed) {
+          effectiveStatus = refreshed.status;
+          effectivePaidAt = refreshed.paidAt;
+        }
+      }
     } catch {
-      // Continue with current state if concurrent update happened
+      // Leave current invoice status unchanged if verification fails
     }
   }
 
@@ -319,6 +324,32 @@ export default async function PublicInvoiceViewPage({ params, searchParams }: Pa
                   {subtotalFormatted}
                 </span>
               </div>
+              {invoice.discountPence > 0 && (
+                <div className="flex justify-between items-center w-full max-w-[320px] gap-4 text-[var(--color-primary)]">
+                  <span>Discount:</span>
+                  <span className="font-mono font-semibold">
+                    -{formatAmount(invoice.discountPence, currency)}
+                  </span>
+                </div>
+              )}
+              {invoice.taxPence > 0 && (
+                <div className="flex justify-between items-center w-full max-w-[320px] gap-4">
+                  <span className="text-[var(--color-text-secondary)]">
+                    Tax ({(invoice.taxRateBps / 100).toFixed(invoice.taxRateBps % 100 === 0 ? 0 : 1)}%):
+                  </span>
+                  <span className="font-mono font-semibold text-[var(--color-text)]">
+                    {formatAmount(invoice.taxPence, currency)}
+                  </span>
+                </div>
+              )}
+              {invoice.deliveryFeePence > 0 && (
+                <div className="flex justify-between items-center w-full max-w-[320px] gap-4">
+                  <span className="text-[var(--color-text-secondary)]">Delivery / Logistics Fee:</span>
+                  <span className="font-mono font-semibold text-[var(--color-text)]">
+                    {formatAmount(invoice.deliveryFeePence, currency)}
+                  </span>
+                </div>
+              )}
               <div className="flex justify-between items-center w-full max-w-[320px] pt-1.5 border-t border-[var(--color-border)] text-sm sm:text-base font-extrabold gap-4">
                 <span className="text-[var(--color-text)]">Total Due:</span>
                 <span className="font-mono text-[var(--color-primary)]">
@@ -326,6 +357,12 @@ export default async function PublicInvoiceViewPage({ params, searchParams }: Pa
                 </span>
               </div>
             </div>
+            {invoice.notes && (
+              <div className="p-3 rounded-[var(--radius-md)] bg-[var(--color-surface-muted)] border border-[var(--color-border)] text-xs text-[var(--color-text-secondary)]">
+                <span className="font-semibold text-[var(--color-text)] block mb-1">Terms &amp; Notes:</span>
+                <p className="whitespace-pre-wrap">{invoice.notes}</p>
+              </div>
+            )}
           </div>
 
           {/* Payment & Checkout Section (The Core Receiver Experience) */}

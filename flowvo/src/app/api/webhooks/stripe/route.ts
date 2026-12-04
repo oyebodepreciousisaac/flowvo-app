@@ -68,6 +68,24 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ ok: true, message: "Invoice not found for reference" });
   }
 
+  // Verify settled payment state, amount, and currency before marking PAID
+  if (eventType === "checkout.session.completed" && dataObject?.payment_status !== "paid") {
+    return NextResponse.json({ ok: true, message: "Checkout session not yet paid" });
+  }
+  if (eventType === "payment_intent.succeeded" && dataObject?.status && dataObject.status !== "succeeded") {
+    return NextResponse.json({ ok: true, message: "Payment intent not succeeded" });
+  }
+
+  const paidAmount = Number(dataObject?.amount_total ?? dataObject?.amount_received ?? dataObject?.amount);
+  const paidCurrency = String(dataObject?.currency || "").toUpperCase();
+  const expectedCurrency = (invoice.currency || invoice.business.currency || "GBP").toUpperCase();
+  if (!Number.isFinite(paidAmount) || paidAmount < invoice.total || (paidCurrency && paidCurrency !== expectedCurrency)) {
+    return NextResponse.json(
+      { error: "Payment amount or currency mismatch" },
+      { status: 400 }
+    );
+  }
+
   const origin = request.nextUrl.origin || "http://localhost:3000";
   await processInvoicePaymentSuccess({
     invoiceId: invoice.id,

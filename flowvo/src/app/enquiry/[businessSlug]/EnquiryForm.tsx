@@ -7,9 +7,29 @@ import { broadcastLiveEvent } from "@/lib/live-channel";
 interface EnquiryFormProps {
   businessSlug: string;
   businessName: string;
+  serviceFieldLabel?: string;
+  servicePlaceholder?: string;
+  detailsPlaceholder?: string;
+  sourceOptions?: string[];
 }
 
-export default function EnquiryForm({ businessSlug, businessName }: EnquiryFormProps) {
+const DEFAULT_SOURCES = [
+  "Word of Mouth / Referral",
+  "Instagram / TikTok",
+  "WhatsApp",
+  "Google Search",
+  "Returning Customer",
+  "Other",
+];
+
+export default function EnquiryForm({
+  businessSlug,
+  businessName,
+  serviceFieldLabel = "Service or request *",
+  servicePlaceholder = "e.g. Custom item, service booking, consultation...",
+  detailsPlaceholder = "Describe what you need, preferred dates, sizes or quantities, and any helpful details...",
+  sourceOptions = DEFAULT_SOURCES,
+}: EnquiryFormProps) {
   const [formData, setFormData] = useState({
     firstName: "",
     lastName: "",
@@ -281,7 +301,7 @@ export default function EnquiryForm({ businessSlug, businessName }: EnquiryFormP
       {/* Service type */}
       <div>
         <label htmlFor="serviceType" className="block text-xs font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider mb-1">
-          Service or Work Required *
+          {serviceFieldLabel.endsWith("*") ? serviceFieldLabel : `${serviceFieldLabel} *`}
         </label>
         <input
           id="serviceType"
@@ -290,8 +310,8 @@ export default function EnquiryForm({ businessSlug, businessName }: EnquiryFormP
           required
           value={formData.serviceType}
           onChange={handleChange}
-          placeholder="e.g. Boiler Replacement, Bathroom Fitting, Rewiring..."
-          className={`w-full h-10 px-3 text-sm rounded-[var(--radius-md)] border bg-[var(--color-surface)] text-[var(--color-text)] placeholder:text-[var(--color-text-muted)] focus:outline-none focus:border-[var(--color-border-focus)] transition-colors ${
+          placeholder={servicePlaceholder}
+          className={`w-full h-11 px-3 text-sm rounded-[var(--radius-md)] border bg-[var(--color-surface)] text-[var(--color-text)] placeholder:text-[var(--color-text-muted)] focus:outline-none focus:border-[var(--color-border-focus)] transition-colors ${
             fieldErrors.serviceType ? "border-[var(--color-error)]" : "border-[var(--color-border)]"
           }`}
         />
@@ -303,7 +323,7 @@ export default function EnquiryForm({ businessSlug, businessName }: EnquiryFormP
       {/* Description */}
       <div>
         <label htmlFor="description" className="block text-xs font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider mb-1">
-          Project details / description *
+          Details &amp; notes *
         </label>
         <textarea
           id="description"
@@ -312,7 +332,7 @@ export default function EnquiryForm({ businessSlug, businessName }: EnquiryFormP
           required
           value={formData.description}
           onChange={handleChange}
-          placeholder="Please describe the job, location, and any timing requirements..."
+          placeholder={detailsPlaceholder}
           className={`w-full p-3 text-sm rounded-[var(--radius-md)] border bg-[var(--color-surface)] text-[var(--color-text)] placeholder:text-[var(--color-text-muted)] focus:outline-none focus:border-[var(--color-border-focus)] transition-colors resize-y ${
             fieldErrors.description ? "border-[var(--color-error)]" : "border-[var(--color-border)]"
           }`}
@@ -335,15 +355,14 @@ export default function EnquiryForm({ businessSlug, businessName }: EnquiryFormP
           name="source"
           value={formData.source}
           onChange={handleChange}
-          className="w-full h-10 px-3 text-sm rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text)] focus:outline-none focus:border-[var(--color-border-focus)]"
+          className="w-full h-11 px-3 text-sm rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text)] focus:outline-none focus:border-[var(--color-border-focus)]"
         >
           <option value="">Select an option</option>
-          <option value="Recommendation / Word of Mouth">Recommendation / Word of Mouth</option>
-          <option value="Google / Online Search">Google / Online Search</option>
-          <option value="Social Media">Social Media</option>
-          <option value="Van Signage / Local Advert">Van Signage / Local Advert</option>
-          <option value="Existing Customer">Existing Customer</option>
-          <option value="Other">Other</option>
+          {sourceOptions.map((option) => (
+            <option key={option} value={option}>
+              {option}
+            </option>
+          ))}
         </select>
       </div>
 

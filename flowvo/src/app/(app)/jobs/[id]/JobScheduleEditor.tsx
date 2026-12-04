@@ -12,6 +12,7 @@ interface JobScheduleEditorProps {
   initialStatus: string;
   amountFormatted: string;
   invoiceId?: string;
+  workLabelSingular?: string;
 }
 
 export function JobScheduleEditor({
@@ -21,7 +22,10 @@ export function JobScheduleEditor({
   initialStatus,
   amountFormatted,
   invoiceId,
+  workLabelSingular = "Work",
 }: JobScheduleEditorProps) {
+  const workLower = workLabelSingular.toLowerCase();
+  const hasExistingInvoice = Boolean(invoiceId);
   const router = useRouter();
 
   const [scheduledDate, setScheduledDate] = useState(
@@ -100,7 +104,7 @@ export function JobScheduleEditor({
       <div className="bg-[var(--color-surface)] border border-[var(--color-border)] rounded-[var(--radius-lg)] p-5 shadow-[var(--shadow-card)] space-y-3">
         <h2 className="text-xs uppercase font-semibold tracking-wider text-[var(--color-text-muted)] flex items-center gap-1.5">
           <Calendar className="w-3.5 h-3.5" />
-          <span>Schedule Work Date</span>
+          <span>Schedule {workLabelSingular} / Due Date</span>
         </h2>
 
         <form onSubmit={handleSaveDate} className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
@@ -123,7 +127,7 @@ export function JobScheduleEditor({
         </form>
         <p className="text-[11px] text-[var(--color-text-muted)]">
           {scheduledDate
-            ? `Job is scheduled for ${new Date(scheduledDate).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" })}.`
+            ? `${workLabelSingular} is scheduled for ${new Date(scheduledDate).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" })}.`
             : "No date scheduled yet."}
         </p>
       </div>
@@ -134,14 +138,14 @@ export function JobScheduleEditor({
           <div className="p-4 rounded-[var(--radius-lg)] bg-[var(--color-success-bg)] border border-[#bce3db] flex flex-col sm:flex-row items-center justify-between gap-4">
             <div className="flex items-center gap-2 text-sm font-semibold text-[var(--color-primary)]">
               <CheckCircle2 className="w-5 h-5 flex-shrink-0" />
-              <span>Job Completed · Invoice Auto-Drafted</span>
+              <span>{workLabelSingular} Completed · {hasExistingInvoice ? "Invoice Ready" : "Invoice Auto-Drafted"}</span>
             </div>
             <Link
               href={invoiceId ? `/invoices/${invoiceId}` : "/invoices"}
               className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-5 h-11 bg-[var(--color-primary)] hover:bg-[var(--color-primary-hover)] text-white text-xs font-semibold rounded-[var(--radius-md)] transition-colors shadow-sm"
             >
               <FileText className="w-4 h-4" />
-              <span>View draft invoice</span>
+              <span>View invoice</span>
             </Link>
           </div>
         ) : (
@@ -151,7 +155,7 @@ export function JobScheduleEditor({
             className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-8 h-12 bg-[var(--color-primary)] hover:bg-[var(--color-primary-hover)] active:bg-[var(--color-primary-active)] text-white text-sm font-semibold rounded-[var(--radius-md)] shadow-sm transition-colors min-h-[48px]"
           >
             <CheckCircle2 className="w-4 h-4" />
-            <span>Mark job as complete</span>
+            <span>Mark {workLower} as complete</span>
           </button>
         )}
       </div>
@@ -161,13 +165,15 @@ export function JobScheduleEditor({
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[var(--color-overlay)]">
           <div className="bg-[var(--color-surface)] border border-[var(--color-border)] rounded-[var(--radius-lg)] shadow-[var(--shadow-modal)] max-w-md w-full p-6 space-y-4 animate-in fade-in duration-150">
             <h3 className="text-base font-bold text-[var(--color-text)]">
-              Mark job complete for {customerName}?
+              Mark {workLower} complete for {customerName}?
             </h3>
 
             <div className="bg-[var(--color-surface-muted)] rounded-[var(--radius-md)] p-3.5 text-xs text-[var(--color-text-secondary)] space-y-1.5">
               <div>Amount: <strong className="font-semibold text-[var(--color-text)]">{amountFormatted}</strong></div>
               <div>
-                This will mark the job complete and immediately generate a <strong>draft invoice</strong> ready for your review and send.
+                {hasExistingInvoice
+                  ? `This will mark the ${workLower} as complete. An invoice was already generated when the quote was accepted — you can view it on the Invoices page.`
+                  : `This will mark the ${workLower} complete and immediately generate a draft invoice ready for your review and send.`}
               </div>
             </div>
 

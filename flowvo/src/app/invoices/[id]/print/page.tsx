@@ -264,10 +264,24 @@ export default async function PrintableInvoicePage({ params }: PageProps) {
                 <span>Subtotal:</span>
                 <span className="font-mono font-semibold text-gray-900">{subtotalFormatted}</span>
               </div>
-              <div className="flex justify-between py-1 text-gray-600">
-                <span>Value Added Tax (0%):</span>
-                <span className="font-mono text-gray-500">0.00</span>
-              </div>
+              {invoice.discountPence > 0 && (
+                <div className="flex justify-between py-1 text-emerald-700">
+                  <span>Discount:</span>
+                  <span className="font-mono font-semibold">-{formatAmount(invoice.discountPence, currency)}</span>
+                </div>
+              )}
+              {invoice.taxPence > 0 && (
+                <div className="flex justify-between py-1 text-gray-600">
+                  <span>Tax ({(invoice.taxRateBps / 100).toFixed(invoice.taxRateBps % 100 === 0 ? 0 : 1)}%):</span>
+                  <span className="font-mono text-gray-900">{formatAmount(invoice.taxPence, currency)}</span>
+                </div>
+              )}
+              {invoice.deliveryFeePence > 0 && (
+                <div className="flex justify-between py-1 text-gray-600">
+                  <span>Delivery / Logistics Fee:</span>
+                  <span className="font-mono text-gray-900">{formatAmount(invoice.deliveryFeePence, currency)}</span>
+                </div>
+              )}
               <div className="flex justify-between py-2 border-t-2 border-gray-900 text-base sm:text-lg font-black text-gray-950">
                 <span>Total Amount Due:</span>
                 <span className="font-mono text-emerald-700">{totalFormatted}</span>
@@ -280,6 +294,12 @@ export default async function PrintableInvoicePage({ params }: PageProps) {
               )}
             </div>
           </div>
+          {invoice.notes && (
+            <div className="mt-4 p-3 rounded border border-gray-200 bg-gray-50 text-xs text-gray-700">
+              <span className="font-bold text-gray-900 block mb-1">Terms &amp; Notes:</span>
+              <p className="whitespace-pre-wrap">{invoice.notes}</p>
+            </div>
+          )}
         </section>
 
         {/* Real-World Payment Methods Section */}

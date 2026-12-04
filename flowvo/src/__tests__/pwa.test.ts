@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import fs from "fs";
 import path from "path";
 import { isPwaInstalled, triggerNativeInstall } from "@/lib/pwa";
+import { isPublicPath } from "@/lib/public-paths";
 
 describe("Progressive Web App (PWA) Architecture & Assets", () => {
   const publicDir = path.resolve(__dirname, "../../public");
@@ -74,5 +75,19 @@ describe("Progressive Web App (PWA) Architecture & Assets", () => {
     expect(isPwaInstalled()).toBe(false);
     const result = await triggerNativeInstall();
     expect(["accepted", "dismissed", "unavailable"]).toContain(result);
+  });
+
+  it("allows WebAPK manifest, service worker, and icons through proxy without auth redirect", () => {
+    expect(isPublicPath("/manifest.json")).toBe(true);
+    expect(isPublicPath("/sw.js")).toBe(true);
+    expect(isPublicPath("/offline.html")).toBe(true);
+    expect(isPublicPath("/icons/icon-192.png")).toBe(true);
+    expect(isPublicPath("/icons/icon-512.png")).toBe(true);
+    expect(isPublicPath("/settlevo-icon.svg")).toBe(true);
+
+    // Ensure protected operator routes still require authentication
+    expect(isPublicPath("/dashboard")).toBe(false);
+    expect(isPublicPath("/api/quotes")).toBe(false);
+    expect(isPublicPath("/settings")).toBe(false);
   });
 });

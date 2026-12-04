@@ -3,7 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getCurrentSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { formatAmount } from "@/lib/currency";
+import { formatAmount, calculateMultiCurrencyTotals } from "@/lib/currency";
 import {
   AlertTriangle,
   AlertCircle,
@@ -11,12 +11,13 @@ import {
   Clock,
   Sparkles,
   CheckCircle2,
-  Users,
   Briefcase,
   ArrowRight,
-  Plus,
+  Wallet,
+  Circle,
 } from "lucide-react";
-import { LiveStatusBadge } from "@/components/live/LiveStatusBadge";
+import { DashboardQuickActions } from "./DashboardQuickActions";
+import { NewLeadModal } from "@/app/(app)/leads/NewLeadModal";
 
 export const metadata: Metadata = {
   title: "Dashboard — Settlevo",
@@ -28,65 +29,99 @@ export default async function DashboardPage() {
     redirect("/login");
   }
 
+  const business = session.user.business;
   const businessId = session.user.businessId;
+  const businessCurrency = (business?.currency || "NGN").toUpperCase();
+  const workLabel = business?.workLabel || "Orders & Jobs";
+
   const now = new Date();
   const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+  const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
 
-  // 1. Fetch action items in severity order
-  // Severity 1: Overdue invoices (red)
-  const overdueInvoices = await prisma.invoice.findMany({
-    where: { businessId, status: "OVERDUE" },
-    orderBy: { dueDate: "asc" },
-  });
+  const [
+    overdueInvoices,
+    deliveryFailures,
+    draftInvoices,
+    stalledQuotes,
+    newLeads,
+    unpaidInvoices,
+    paidThisMonthInvoices,
+    openQuotes,
+    activeJobsCount,
+    activeLeadsCount,
+    totalLeadsCount,
+    totalInvoicesCount,
+  ] = await Promise.all([
+    prisma.invoice.findMany({
+      where: { businessId, status: "OVERDUE" },
+      orderBy: { dueDate: "asc" },
+    }),
+    prisma.invoice.findMany({
+      where: { businessId, emailDeliveryStatus: "BOUNCED" },
+      orderBy: { updatedAt: "desc" },
+    }),
+    prisma.invoice.findMany({
+      where: { businessId, status: "DRAFT" },
+      orderBy: { createdAt: "desc" },
+    }),
+    prisma.quote.findMany({
+      where: {
+        businessId,
+        status: "SENT",
+        sentAt: { lt: sevenDaysAgo },
+      },
+      include: { lead: true },
+      orderBy: { sentAt: "asc" },
+    }),
+    prisma.lead.findMany({
+      where: { businessId, status: "NEW" },
+      orderBy: { createdAt: "desc" },
+    }),
+    prisma.invoice.findMany({
+      where: { businessId, status: { in: ["DRAFT", "SENT", "OVERDUE"] } },
+      select: { total: true, currency: true },
+    }),
+    prisma.invoice.findMany({
+      where: {
+        businessId,
+        status: "PAID",
+        OR: [
+          { paidAt: { gte: startOfMonth } },
+          { paidAt: null, updatedAt: { gte: startOfMonth } },
+        ],
+      },
+      select: { total: true, currency: true },
+    }),
+    prisma.quote.findMany({
+      where: { businessId, status: { in: ["DRAFT", "SENT"] } },
+      select: { total: true, currency: true },
+    }),
+    prisma.job.count({
+      where: { businessId, status: { in: ["SCHEDULED", "IN_PROGRESS"] } },
+    }),
+    prisma.lead.count({
+      where: { businessId, status: { in: ["NEW", "CONTACTED", "QUOTED"] } },
+    }),
+    prisma.lead.count({ where: { businessId } }),
+    prisma.invoice.count({ where: { businessId } }),
+  ]);
 
-  // Severity 2: Email delivery failures / bounces (red)
-  const deliveryFailures = await prisma.invoice.findMany({
-    where: {
-      businessId,
-      emailDeliveryStatus: "BOUNCED",
-    },
-    orderBy: { updatedAt: "desc" },
-  });
+  const unpaidTotals = calculateMultiCurrencyTotals(unpaidInvoices, businessCurrency);
+  const paidMonthTotals = calculateMultiCurrencyTotals(paidThisMonthInvoices, businessCurrency);
+  const openQuoteTotals = calculateMultiCurrencyTotals(openQuotes, businessCurrency);
 
-  // Severity 3: Draft invoices awaiting send (amber)
-  const draftInvoices = await prisma.invoice.findMany({
-    where: { businessId, status: "DRAFT" },
-    orderBy: { createdAt: "desc" },
-  });
-
-  // Severity 4: Quotes with no response for >7 days (amber)
-  const stalledQuotes = await prisma.quote.findMany({
-    where: {
-      businessId,
-      status: "SENT",
-      sentAt: { lt: sevenDaysAgo },
-    },
-    include: { lead: true },
-    orderBy: { sentAt: "asc" },
-  });
-
-  // Severity 5: New leads awaiting first contact (teal)
-  const newLeads = await prisma.lead.findMany({
-    where: { businessId, status: "NEW" },
-    orderBy: { createdAt: "desc" },
-  });
-
-  // 2. Fetch summary counts (clickable to filtered views)
-  const [activeLeadsCount, openQuotesCount, jobsInProgressCount, unpaidInvoicesCount] =
-    await Promise.all([
-      prisma.lead.count({
-        where: { businessId, status: { in: ["NEW", "CONTACTED", "QUOTED"] } },
-      }),
-      prisma.quote.count({
-        where: { businessId, status: { in: ["DRAFT", "SENT"] } },
-      }),
-      prisma.job.count({
-        where: { businessId, status: { in: ["SCHEDULED", "IN_PROGRESS"] } },
-      }),
-      prisma.invoice.count({
-        where: { businessId, status: { in: ["DRAFT", "SENT", "OVERDUE"] } },
-      }),
-    ]);
+  // 3-Step Setup Checklist (hides automatically once complete)
+  const hasPaymentSetup = Boolean(
+    business?.bankAccountNumber ||
+      business?.paymentDetails ||
+      business?.paystackSubaccountCode ||
+      business?.paymentsEnabled
+  );
+  const hasCatalogOrBranding = Boolean(business?.servicePresets || business?.logoUrl);
+  const hasFirstWorkflow = totalLeadsCount > 0 || totalInvoicesCount > 0;
+  const setupCompletedCount =
+    (hasPaymentSetup ? 1 : 0) + (hasCatalogOrBranding ? 1 : 0) + (hasFirstWorkflow ? 1 : 0);
+  const showSetupChecklist = setupCompletedCount < 3;
 
   // Build unified action item list ordered strictly by severity
   interface ActionItem {
@@ -101,7 +136,6 @@ export default async function DashboardPage() {
 
   const actionItems: ActionItem[] = [];
 
-  // Severity 1: Overdue Invoices (danger)
   for (const inv of overdueInvoices) {
     const daysOverdue = Math.max(
       1,
@@ -112,42 +146,38 @@ export default async function DashboardPage() {
       severity: "danger",
       category: "Overdue Invoice",
       title: `Invoice ${inv.invoiceNumber} for ${inv.customerName} is ${daysOverdue} ${daysOverdue === 1 ? "day" : "days"} overdue`,
-      description: `Payment of ${formatAmount(inv.total, inv.currency || "NGN")} was due on ${new Date(inv.dueDate).toLocaleDateString("en-GB")}.`,
-      actionLabel: "View invoice",
+      description: `Payment of ${formatAmount(inv.total, inv.currency || businessCurrency)} was due on ${new Date(inv.dueDate).toLocaleDateString("en-GB")}.`,
+      actionLabel: "Follow up",
       actionHref: `/invoices/${inv.id}`,
     });
   }
 
-  // Severity 2: Delivery failures (danger)
   for (const failure of deliveryFailures) {
-    // Avoid duplicate if already reported in overdue
     if (!actionItems.some((item) => item.actionHref === `/invoices/${failure.id}`)) {
       actionItems.push({
         id: `bounce-${failure.id}`,
         severity: "danger",
-        category: "Email Delivery Failure",
-        title: `Email delivery bounced for ${failure.customerName}`,
-        description: `Customer email ${failure.customerEmail} rejected the invoice transmission. Verify the address.`,
-        actionLabel: "Review invoice",
+        category: "Email Bounced",
+        title: `Email could not reach ${failure.customerName}`,
+        description: `${failure.customerEmail} rejected the invoice email. Try WhatsApp or update their email.`,
+        actionLabel: "Open invoice",
         actionHref: `/invoices/${failure.id}`,
       });
     }
   }
 
-  // Severity 3: Draft invoices awaiting send (warning)
   for (const draft of draftInvoices) {
     actionItems.push({
       id: `draft-${draft.id}`,
       severity: "warning",
-      category: "Invoice Ready",
+      category: "Draft Invoice",
       title: `Invoice draft ready for ${draft.customerName}`,
-      description: `Draft for ${formatAmount(draft.total, draft.currency || "NGN")} auto-generated from completed work awaiting your approval.`,
+      description: `Draft for ${formatAmount(draft.total, draft.currency || businessCurrency)} is ready to review and send.`,
       actionLabel: "Review & send",
       actionHref: `/invoices/${draft.id}`,
     });
   }
 
-  // Severity 4: Stalled quotes (warning)
   for (const quote of stalledQuotes) {
     const daysSince = Math.floor(
       (now.getTime() - (quote.sentAt ? new Date(quote.sentAt).getTime() : now.getTime())) /
@@ -156,112 +186,189 @@ export default async function DashboardPage() {
     actionItems.push({
       id: `stalled-quote-${quote.id}`,
       severity: "warning",
-      category: "Quote Follow-up",
-      title: `Quote for ${quote.lead.customerName} sent ${daysSince} days ago with no response`,
-      description: `Total quote value: ${formatAmount(quote.total, quote.currency || "NGN")}. Consider calling the customer directly.`,
+      category: "Pending Quote",
+      title: `${quote.lead.customerName}'s quote sent ${daysSince} days ago`,
+      description: `Amount: ${formatAmount(quote.total, quote.currency || businessCurrency)}. Send a quick reminder on WhatsApp or email.`,
       actionLabel: "View quote",
       actionHref: `/quotes/${quote.id}`,
     });
   }
 
-  // Severity 5: New leads (info/teal)
   for (const lead of newLeads) {
     actionItems.push({
       id: `lead-${lead.id}`,
       severity: "info",
-      category: "New Lead",
-      title: `New enquiry received from ${lead.customerName}`,
-      description: `${lead.serviceType} — received ${new Date(lead.createdAt).toLocaleDateString("en-GB")}.`,
-      actionLabel: "Contact lead",
+      category: "New Request",
+      title: `${lead.customerName} requested ${lead.serviceType}`,
+      description: `Received ${new Date(lead.createdAt).toLocaleDateString("en-GB")}. Review and send a quote.`,
+      actionLabel: "Prepare quote",
       actionHref: `/leads/${lead.id}`,
     });
   }
 
   return (
-    <div className="space-y-8">
-      {/* Top Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+    <div className="space-y-6 sm:space-y-8">
+      {/* Top Header + Quick Actions */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-[var(--color-text)]">
-            Dashboard
+            Overview
           </h1>
           <p className="mt-1 text-sm text-[var(--color-text-secondary)]">
-            Real-time lead-to-cash workflow status and required actions.
+            Track what you&apos;re owed, collect payments faster, and see what needs attention.
           </p>
         </div>
-        <div className="hidden sm:block">
-          <LiveStatusBadge />
-        </div>
+        <DashboardQuickActions businessSlug={business?.slug || ""} />
       </div>
 
-      {/* Summary KPI Strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
-        <Link
-          href="/leads"
-          className="group block bg-[var(--color-surface)] border border-[var(--color-border)] rounded-[var(--radius-lg)] p-3.5 sm:p-4 shadow-[var(--shadow-card)] hover:border-[var(--color-border-focus)] transition-all min-w-0"
-        >
-          <div className="flex items-center justify-between text-[11px] sm:text-xs font-semibold uppercase tracking-wider text-[var(--color-text-muted)] mb-1 gap-1">
-            <span className="truncate">Active Leads</span>
-            <Users className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[var(--color-text-muted)] group-hover:text-[var(--color-primary)] transition-colors shrink-0" />
+      {/* 3-Step Setup Checklist (auto-hides once finished) */}
+      {showSetupChecklist && (
+        <div className="rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] p-4 sm:p-5 shadow-[var(--shadow-card)] space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-bold text-[var(--color-text)]">
+                Finish setting up {business?.name || "your workspace"}
+              </h2>
+              <p className="text-xs text-[var(--color-text-secondary)]">
+                {setupCompletedCount} of 3 quick steps completed
+              </p>
+            </div>
+            <span className="text-xs font-mono font-bold px-2.5 py-1 rounded-full bg-[var(--color-primary-subtle)] text-[var(--color-primary)]">
+              {setupCompletedCount}/3
+            </span>
           </div>
-          <div className="font-mono text-xl sm:text-2xl font-bold text-[var(--color-text)]">
-            {activeLeadsCount}
-          </div>
-          <span className="text-[10px] sm:text-[11px] text-[var(--color-primary)] font-medium group-hover:underline inline-flex items-center gap-1 mt-1">
-            <span>View leads</span>
-            <ArrowRight className="w-3 h-3" />
-          </span>
-        </Link>
 
-        <Link
-          href="/quotes"
-          className="group block bg-[var(--color-surface)] border border-[var(--color-border)] rounded-[var(--radius-lg)] p-3.5 sm:p-4 shadow-[var(--shadow-card)] hover:border-[var(--color-border-focus)] transition-all min-w-0"
-        >
-          <div className="flex items-center justify-between text-[11px] sm:text-xs font-semibold uppercase tracking-wider text-[var(--color-text-muted)] mb-1 gap-1">
-            <span className="truncate">Open Quotes</span>
-            <FileText className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[var(--color-text-muted)] group-hover:text-[var(--color-primary)] transition-colors shrink-0" />
-          </div>
-          <div className="font-mono text-xl sm:text-2xl font-bold text-[var(--color-text)]">
-            {openQuotesCount}
-          </div>
-          <span className="text-[10px] sm:text-[11px] text-[var(--color-primary)] font-medium group-hover:underline inline-flex items-center gap-1 mt-1">
-            <span>View quotes</span>
-            <ArrowRight className="w-3 h-3" />
-          </span>
-        </Link>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+            <Link
+              href="/settings#payments"
+              className={`flex items-center gap-3 p-3 rounded-[var(--radius-md)] border text-xs transition-colors ${
+                hasPaymentSetup
+                  ? "border-emerald-200 dark:border-emerald-800/50 bg-[var(--color-success-bg)]/50 text-[var(--color-text-secondary)]"
+                  : "border-[var(--color-border)] hover:border-[var(--color-primary)] bg-[var(--color-bg)]"
+              }`}
+            >
+              {hasPaymentSetup ? (
+                <CheckCircle2 className="w-4 h-4 text-[var(--color-primary)] shrink-0" />
+              ) : (
+                <Circle className="w-4 h-4 text-[var(--color-text-muted)] shrink-0" />
+              )}
+              <div className="min-w-0">
+                <div className="font-semibold text-[var(--color-text)]">1. Add bank or payment link</div>
+                <div className="text-[11px] text-[var(--color-text-muted)] truncate">
+                  {hasPaymentSetup ? "Ready to receive money" : "So customers know where to pay"}
+                </div>
+              </div>
+            </Link>
 
+            <Link
+              href="/settings#catalog"
+              className={`flex items-center gap-3 p-3 rounded-[var(--radius-md)] border text-xs transition-colors ${
+                hasCatalogOrBranding
+                  ? "border-emerald-200 dark:border-emerald-800/50 bg-[var(--color-success-bg)]/50 text-[var(--color-text-secondary)]"
+                  : "border-[var(--color-border)] hover:border-[var(--color-primary)] bg-[var(--color-bg)]"
+              }`}
+            >
+              {hasCatalogOrBranding ? (
+                <CheckCircle2 className="w-4 h-4 text-[var(--color-primary)] shrink-0" />
+              ) : (
+                <Circle className="w-4 h-4 text-[var(--color-text-muted)] shrink-0" />
+              )}
+              <div className="min-w-0">
+                <div className="font-semibold text-[var(--color-text)]">2. Customize catalog &amp; logo</div>
+                <div className="text-[11px] text-[var(--color-text-muted)] truncate">
+                  {hasCatalogOrBranding ? "Presets & branding saved" : "Set reusable services & items"}
+                </div>
+              </div>
+            </Link>
+
+            <Link
+              href="/leads"
+              className={`flex items-center gap-3 p-3 rounded-[var(--radius-md)] border text-xs transition-colors ${
+                hasFirstWorkflow
+                  ? "border-emerald-200 dark:border-emerald-800/50 bg-[var(--color-success-bg)]/50 text-[var(--color-text-secondary)]"
+                  : "border-[var(--color-border)] hover:border-[var(--color-primary)] bg-[var(--color-bg)]"
+              }`}
+            >
+              {hasFirstWorkflow ? (
+                <CheckCircle2 className="w-4 h-4 text-[var(--color-primary)] shrink-0" />
+              ) : (
+                <Circle className="w-4 h-4 text-[var(--color-text-muted)] shrink-0" />
+              )}
+              <div className="min-w-0">
+                <div className="font-semibold text-[var(--color-text)]">3. Log or receive a request</div>
+                <div className="text-[11px] text-[var(--color-text-muted)] truncate">
+                  {hasFirstWorkflow ? "First customer flow active" : "Add a customer or share link"}
+                </div>
+              </div>
+            </Link>
+          </div>
+        </div>
+      )}
+
+      {/* Money-First KPI Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         <Link
-          href="/jobs"
-          className="group block bg-[var(--color-surface)] border border-[var(--color-border)] rounded-[var(--radius-lg)] p-3.5 sm:p-4 shadow-[var(--shadow-card)] hover:border-[var(--color-border-focus)] transition-all min-w-0"
+          href="/invoices"
+          className="group block bg-[var(--color-surface)] border border-[var(--color-border)] rounded-[var(--radius-lg)] p-4 shadow-[var(--shadow-card)] hover:border-[var(--color-border-focus)] transition-all min-w-0"
         >
-          <div className="flex items-center justify-between text-[11px] sm:text-xs font-semibold uppercase tracking-wider text-[var(--color-text-muted)] mb-1 gap-1">
-            <span className="truncate">In Progress</span>
-            <Briefcase className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[var(--color-text-muted)] group-hover:text-[var(--color-primary)] transition-colors shrink-0" />
+          <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[var(--color-text-muted)] mb-1.5 gap-1">
+            <span className="truncate">Unpaid / Owed</span>
+            <Clock className="w-4 h-4 text-[var(--color-warning)] shrink-0" />
           </div>
-          <div className="font-mono text-xl sm:text-2xl font-bold text-[var(--color-text)]">
-            {jobsInProgressCount}
+          <div className="font-mono text-lg sm:text-2xl font-bold text-[var(--color-text)] truncate">
+            {formatAmount(unpaidTotals.convertedTotal, businessCurrency)}
           </div>
-          <span className="text-[10px] sm:text-[11px] text-[var(--color-primary)] font-medium group-hover:underline inline-flex items-center gap-1 mt-1">
-            <span>View jobs</span>
-            <ArrowRight className="w-3 h-3" />
-          </span>
+          <div className="text-[11px] text-[var(--color-text-muted)] mt-1 truncate">
+            {unpaidInvoices.length} unpaid {unpaidInvoices.length === 1 ? "invoice" : "invoices"}
+          </div>
         </Link>
 
         <Link
           href="/invoices"
-          className="group block bg-[var(--color-surface)] border border-[var(--color-border)] rounded-[var(--radius-lg)] p-3.5 sm:p-4 shadow-[var(--shadow-card)] hover:border-[var(--color-border-focus)] transition-all min-w-0"
+          className="group block bg-[var(--color-surface)] border border-[var(--color-border)] rounded-[var(--radius-lg)] p-4 shadow-[var(--shadow-card)] hover:border-[var(--color-border-focus)] transition-all min-w-0"
         >
-          <div className="flex items-center justify-between text-[11px] sm:text-xs font-semibold uppercase tracking-wider text-[var(--color-text-muted)] mb-1 gap-1">
-            <span className="truncate">Unpaid</span>
-            <Clock className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[var(--color-text-muted)] group-hover:text-[var(--color-primary)] transition-colors shrink-0" />
+          <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[var(--color-text-muted)] mb-1.5 gap-1">
+            <span className="truncate">Paid This Month</span>
+            <Wallet className="w-4 h-4 text-[var(--color-primary)] shrink-0" />
           </div>
-          <div className="font-mono text-xl sm:text-2xl font-bold text-[var(--color-text)]">
-            {unpaidInvoicesCount}
+          <div className="font-mono text-lg sm:text-2xl font-bold text-[var(--color-primary)] truncate">
+            {formatAmount(paidMonthTotals.convertedTotal, businessCurrency)}
           </div>
-          <span className="text-[10px] sm:text-[11px] text-[var(--color-primary)] font-medium group-hover:underline inline-flex items-center gap-1 mt-1">
-            <span>View invoices</span>
-            <ArrowRight className="w-3 h-3" />
-          </span>
+          <div className="text-[11px] text-[var(--color-text-muted)] mt-1 truncate">
+            {paidThisMonthInvoices.length} settled {paidThisMonthInvoices.length === 1 ? "payment" : "payments"}
+          </div>
+        </Link>
+
+        <Link
+          href="/quotes"
+          className="group block bg-[var(--color-surface)] border border-[var(--color-border)] rounded-[var(--radius-lg)] p-4 shadow-[var(--shadow-card)] hover:border-[var(--color-border-focus)] transition-all min-w-0"
+        >
+          <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[var(--color-text-muted)] mb-1.5 gap-1">
+            <span className="truncate">Open Quotes</span>
+            <FileText className="w-4 h-4 text-[var(--color-text-muted)] group-hover:text-[var(--color-primary)] transition-colors shrink-0" />
+          </div>
+          <div className="font-mono text-lg sm:text-2xl font-bold text-[var(--color-text)] truncate">
+            {formatAmount(openQuoteTotals.convertedTotal, businessCurrency)}
+          </div>
+          <div className="text-[11px] text-[var(--color-text-muted)] mt-1 truncate">
+            {openQuotes.length} awaiting reply
+          </div>
+        </Link>
+
+        <Link
+          href="/jobs"
+          className="group block bg-[var(--color-surface)] border border-[var(--color-border)] rounded-[var(--radius-lg)] p-4 shadow-[var(--shadow-card)] hover:border-[var(--color-border-focus)] transition-all min-w-0"
+        >
+          <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[var(--color-text-muted)] mb-1.5 gap-1">
+            <span className="truncate">Active {workLabel}</span>
+            <Briefcase className="w-4 h-4 text-[var(--color-text-muted)] group-hover:text-[var(--color-primary)] transition-colors shrink-0" />
+          </div>
+          <div className="font-mono text-lg sm:text-2xl font-bold text-[var(--color-text)]">
+            {activeJobsCount}
+          </div>
+          <div className="text-[11px] text-[var(--color-text-muted)] mt-1 truncate">
+            {activeLeadsCount} open {activeLeadsCount === 1 ? "request" : "requests"}
+          </div>
         </Link>
       </div>
 
@@ -269,37 +376,38 @@ export default async function DashboardPage() {
       <div className="space-y-4">
         <div className="flex items-center justify-between">
           <h2 className="text-base font-semibold text-[var(--color-text)]">
-            Action items requiring attention
+            Next up
           </h2>
           {actionItems.length > 0 && (
-            <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-[var(--color-surface-muted)] text-[var(--color-text-secondary)]">
+            <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-[var(--color-surface-muted)] text-[var(--color-text-secondary)]">
               {actionItems.length} {actionItems.length === 1 ? "item" : "items"}
             </span>
           )}
         </div>
 
         {actionItems.length === 0 ? (
-          /* Empty State per DESIGN.md section 7.9 */
-          <div className="rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] p-12 text-center shadow-[var(--shadow-card)] max-w-lg mx-auto">
-            <div className="inline-flex items-center justify-center w-14 h-14 rounded-full bg-[var(--color-primary-subtle)] text-[var(--color-primary)] mb-4">
-              <CheckCircle2 className="w-7 h-7" />
+          <div className="rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] p-8 sm:p-10 text-center shadow-[var(--shadow-card)] max-w-lg mx-auto">
+            <div className="inline-flex items-center justify-center w-12 h-12 rounded-full bg-[var(--color-primary-subtle)] text-[var(--color-primary)] mb-3">
+              <CheckCircle2 className="w-6 h-6" />
             </div>
-            <h3 className="text-lg font-bold text-[var(--color-text)] mb-2">
-              All caught up.
+            <h3 className="text-base font-bold text-[var(--color-text)] mb-1.5">
+              All caught up
             </h3>
-            <p className="text-sm text-[var(--color-text-secondary)] max-w-md mx-auto mb-6">
-              There are no pending actions or overdue items requiring your attention right now.
+            <p className="text-xs sm:text-sm text-[var(--color-text-secondary)] max-w-md mx-auto mb-5">
+              Nothing urgent is waiting right now. Ready to log a customer request or send an invoice?
             </p>
-            <Link
-              href="/leads"
-              className="inline-flex items-center gap-1.5 px-4 py-2 bg-[var(--color-surface-muted)] hover:bg-[var(--color-border)] text-[var(--color-text)] rounded-[var(--radius-md)] text-xs font-semibold transition-colors border border-[var(--color-border)]"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Add a lead manually</span>
-            </Link>
+            <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5">
+              <NewLeadModal triggerLabel="Add a Request" redirectOnSuccess={true} />
+              <Link
+                href="/invoices/new"
+                className="inline-flex items-center justify-center gap-1.5 px-4 h-10 bg-[var(--color-surface-muted)] hover:bg-[var(--color-border)] text-[var(--color-text)] rounded-[var(--radius-md)] text-xs font-semibold transition-colors border border-[var(--color-border)]"
+              >
+                <span>Create Direct Invoice</span>
+              </Link>
+            </div>
           </div>
         ) : (
-          <div className="space-y-3">
+          <div className="space-y-2.5">
             {actionItems.map((item) => {
               const isDanger = item.severity === "danger";
               const isWarning = item.severity === "warning";
@@ -326,11 +434,9 @@ export default async function DashboardPage() {
                   <div className="flex items-start gap-3 min-w-0">
                     {icon}
                     <div className="space-y-0.5 min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--color-text-muted)]">
-                          {item.category}
-                        </span>
-                      </div>
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--color-text-muted)] block">
+                        {item.category}
+                      </span>
                       <h4 className="text-sm font-bold text-[var(--color-text)] truncate">
                         {item.title}
                       </h4>
@@ -343,7 +449,7 @@ export default async function DashboardPage() {
                   <div className="pt-2 sm:pt-0 border-t sm:border-t-0 border-[var(--color-border)] flex-shrink-0">
                     <Link
                       href={item.actionHref}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold rounded-[var(--radius-md)] bg-[var(--color-surface-muted)] hover:bg-[var(--color-border)] text-[var(--color-text)] transition-colors border border-[var(--color-border)]"
+                      className="w-full sm:w-auto inline-flex items-center justify-center gap-1 px-3.5 py-2 text-xs font-semibold rounded-[var(--radius-md)] bg-[var(--color-surface-muted)] hover:bg-[var(--color-border)] text-[var(--color-text)] transition-colors border border-[var(--color-border)]"
                     >
                       <span>{item.actionLabel}</span>
                       <ArrowRight className="w-3.5 h-3.5" />

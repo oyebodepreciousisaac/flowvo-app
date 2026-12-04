@@ -1,8 +1,10 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import crypto from "crypto";
 import { timingSafeCompare, encryptField } from "@/lib/security";
 import { verifyPaystackWebhookSignature } from "@/lib/paystack";
 import { verifyStripeWebhookSignature } from "@/lib/stripe";
+import { verifyAndConfirmInvoiceReturnPayment } from "@/lib/invoice-payment";
+import { prisma } from "@/lib/prisma";
 
 describe("Security Audit & Remediation Verification", () => {
   describe("1. Timing-Safe String Comparison (CWE-208)", () => {
@@ -133,6 +135,89 @@ describe("Security Audit & Remediation Verification", () => {
     it("rejects missing signature or missing webhook secret", () => {
       expect(verifyStripeWebhookSignature(testBody, null, testSecret)).toBe(false);
       expect(verifyStripeWebhookSignature(testBody, "t=123,v1=abc", "")).toBe(false);
+    });
+  });
+
+  describe("5. Payment Return URL Spoofing Protection (?paid=true)", () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it("rejects spoofed ?paid=true return when no gateway reference exists", async () => {
+      const findSpy = vi.spyOn(prisma.invoice, "findUnique").mockResolvedValueOnce({
+        id: "inv-spoof-1",
+        status: "SENT",
+        total: 500000,
+        currency: "NGN",
+        paymentReference: null,
+        gatewayPaymentId: null,
+        business: {
+          id: "biz-1",
+          currency: "NGN",
+          paystackSecretKey: null,
+          stripeSecretKey: null,
+        },
+      } as any);
+
+      const updateSpy = vi.spyOn(prisma.invoice, "update");
+
+      const result = await verifyAndConfirmInvoiceReturnPayment({
+        invoiceId: "inv-spoof-1",
+      });
+
+      expect(findSpy).toHaveBeenCalledTimes(1);
+      expect(result.verified).toBe(false);
+      expect(result.reason).toBe("no_verifiable_gateway_reference");
+      expect(updateSpy).not.toHaveBeenCalled();
+    });
+
+    it("rejects return verification if Paystack reports failed or underpaid amount", async () => {
+      vi.spyOn(prisma.invoice, "findUnique").mockResolvedValueOnce({
+        id: "inv-spoof-2",
+        status: "SENT",
+        total: 500000,
+        currency: "NGN",
+        paymentReference: "FLOWVO_REF_123",
+        gatewayPaymentId: null,
+        business: {
+          id: "biz-1",
+          currency: "NGN",
+          paystackSecretKey: null,
+          stripeSecretKey: null,
+        },
+      } as any);
+
+      const origKey = process.env.PAYSTACK_SECRET_KEY;
+      process.env.PAYSTACK_SECRET_KEY = "sk_test_mock_key";
+
+      const fetchSpy = vi.spyOn(global, "fetch").mockResolvedValueOnce({
+        json: async () => ({
+          status: true,
+          data: {
+            id: 999,
+            status: "success",
+            reference: "FLOWVO_REF_123",
+            amount: 100, // Underpaid vs 500000
+            currency: "NGN",
+            metadata: { invoiceId: "inv-spoof-2" },
+          },
+        }),
+      } as any);
+
+      const updateSpy = vi.spyOn(prisma.invoice, "update");
+
+      const result = await verifyAndConfirmInvoiceReturnPayment({
+        invoiceId: "inv-spoof-2",
+        reference: "FLOWVO_REF_123",
+      });
+
+      if (origKey !== undefined) process.env.PAYSTACK_SECRET_KEY = origKey;
+      else delete process.env.PAYSTACK_SECRET_KEY;
+
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      expect(result.verified).toBe(false);
+      expect(result.reason).toBe("paystack_unpaid_or_mismatch");
+      expect(updateSpy).not.toHaveBeenCalled();
     });
   });
 });

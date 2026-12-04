@@ -35,12 +35,15 @@ export default async function QuotesPage() {
     take: 500,
   });
 
+  const businessCurrency = (session.user.business?.currency || "NGN").toUpperCase();
+
   const quotes: QuoteItemData[] = rawQuotes.map((q) => ({
     id: q.id,
     quoteNumber: `Q-${q.id.slice(-6).toUpperCase()}`,
     customerName: q.lead.customerName,
     customerEmail: q.lead.email,
     total: q.total,
+    currency: (q.currency || businessCurrency).toUpperCase(),
     status: q.status,
     quoteToken: q.quoteToken,
     sentAt: q.sentAt ? q.sentAt.toISOString() : null,
@@ -78,7 +81,7 @@ export default async function QuotesPage() {
       </div>
 
       {/* Interactive Quotes View with Search & Status Modal Filtering */}
-      <QuotesView initialQuotes={quotes} />
+      <QuotesView initialQuotes={quotes} businessCurrency={businessCurrency} />
     </div>
   );
 }

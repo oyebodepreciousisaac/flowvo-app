@@ -49,6 +49,7 @@ export interface PaymentInfo {
 interface QuoteAcceptanceCardProps {
   quoteToken: string;
   initialStatus: string;
+  billingMode?: string;
   businessName: string;
   totalFormatted: string;
   currency: string;
@@ -60,6 +61,7 @@ interface QuoteAcceptanceCardProps {
 export function QuoteAcceptanceCard({
   quoteToken,
   initialStatus,
+  billingMode = "ON_COMPLETE",
   businessName,
   totalFormatted,
   currency,
@@ -249,8 +251,30 @@ export function QuoteAcceptanceCard({
           )}
         </div>
 
-        {/* If payment has already been confirmed as PAID */}
-        {isPaid ? (
+        {/* If billing is deferred until work/order completion and invoice has not been issued yet */}
+        {!paymentInfo?.invoiceId && billingMode !== "ON_ACCEPT" ? (
+          <div className="rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] p-6 text-center space-y-3 shadow-[var(--shadow-card)]">
+            <p className="text-sm font-semibold text-[var(--color-text)]">
+              Your invoice will be sent once the order or work is completed.
+            </p>
+            <p className="text-xs text-[var(--color-text-secondary)] max-w-md mx-auto">
+              No immediate payment is required right now. {businessName} will reach out to coordinate next steps.
+            </p>
+            {whatsappProofUrl && (
+              <div className="pt-2">
+                <a
+                  href={whatsappProofUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-[var(--radius-md)] transition-colors"
+                >
+                  <MessageCircle className="w-4 h-4" />
+                  <span>Message {businessName} on WhatsApp</span>
+                </a>
+              </div>
+            )}
+          </div>
+        ) : isPaid ? (
           <div className="rounded-[var(--radius-lg)] border-2 border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/20 p-6 md:p-8 text-center space-y-4 shadow-sm">
             <div className="inline-flex items-center justify-center w-14 h-14 rounded-full bg-emerald-100 dark:bg-emerald-900/50 text-emerald-600 dark:text-emerald-400 mb-1">
               <CheckCircle2 className="w-8 h-8" />

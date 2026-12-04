@@ -14,9 +14,32 @@ export interface InitializeStripeCheckoutOptions {
 export interface StripeSessionResponse {
   id?: string;
   url?: string;
+  payment_status?: string;
+  status?: string;
+  amount_total?: number;
+  currency?: string;
+  client_reference_id?: string | null;
+  metadata?: Record<string, string>;
   error?: {
     message: string;
   };
+}
+
+export async function retrieveStripeCheckoutSession(
+  sessionId: string,
+  secretKey: string
+): Promise<StripeSessionResponse> {
+  const res = await fetch(
+    `https://api.stripe.com/v1/checkout/sessions/${encodeURIComponent(sessionId)}`,
+    {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${secretKey.trim()}`,
+      },
+    }
+  );
+
+  return res.json();
 }
 
 export function getEffectiveStripeSecretKey(customKey?: string | null): string {

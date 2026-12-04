@@ -35,6 +35,10 @@ model Business {
   pushSubscriptions       String?         // JSON array of Web Push subscriptions
   quoteFollowUpDelayDays  Int             @default(3)
   reviewReminderDelayDays Int             @default(4)
+  businessCategory        String          @default("GENERAL") // "GENERAL" | "CUSTOM_ORDERS" | "FREELANCE" | "TRADES"
+  workLabel               String          @default("Orders & Jobs") // e.g. "Orders", "Projects", "Jobs"
+  defaultBillingMode      String          @default("ON_COMPLETE") // "ON_ACCEPT" | "ON_COMPLETE"
+  servicePresets          String?         // JSON array of reusable { id, label, description, unitPricePence }
   createdAt               DateTime        @default(now())
   updatedAt               DateTime        @updatedAt
   users                   User[]
@@ -110,11 +114,17 @@ model Quote {
   businessId     String
   business       Business      @relation(fields: [businessId], references: [id], onDelete: Cascade)
   quoteToken     String        @unique
-  lineItems      String        // JSON stringified array of line items
-  subtotal       Int           // in smallest unit (£1.00 = 100, ₦1.00 = 100)
-  total          Int           // in smallest unit
-  currency       String        @default("GBP") // "GBP", "NGN", "EUR", "USD"
-  status         String        @default("DRAFT") // DRAFT | SENT | ACCEPTED | DECLINED
+  lineItems        String        // JSON stringified array of line items
+  subtotal         Int           // in smallest unit (£1.00 = 100, ₦1.00 = 100)
+  discountPence    Int           @default(0)
+  taxRateBps       Int           @default(0) // basis points: 750 = 7.5%
+  taxPence         Int           @default(0)
+  deliveryFeePence Int           @default(0)
+  total            Int           // in smallest unit
+  currency         String        @default("GBP") // "GBP", "NGN", "EUR", "USD"
+  notes            String?
+  billingMode      String        @default("ON_COMPLETE") // "ON_ACCEPT" | "ON_COMPLETE"
+  status           String        @default("DRAFT") // DRAFT | SENT | ACCEPTED | DECLINED
   sentAt         DateTime?
   followUpSentAt DateTime?
   acceptedAt     DateTime?
@@ -170,8 +180,13 @@ model Invoice {
   invoiceNumber       String          // e.g. "INV-001"
   lineItems           String          // JSON stringified
   subtotal            Int             // in pence/kobo/cents (smallest currency unit)
+  discountPence       Int             @default(0)
+  taxRateBps          Int             @default(0)
+  taxPence            Int             @default(0)
+  deliveryFeePence    Int             @default(0)
   total               Int             // in pence/kobo/cents
   currency            String          @default("GBP") // "GBP", "NGN", "EUR", "USD"
+  notes               String?
   paymentLinkUrl      String?
   paymentReference    String?         @unique
   gatewayPaymentId    String?

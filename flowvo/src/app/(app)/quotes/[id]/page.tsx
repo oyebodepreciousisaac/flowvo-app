@@ -114,6 +114,9 @@ export default async function QuoteDetailPage({ params }: PageProps) {
                 Quote for {quote.lead.customerName}
               </h1>
               <StatusChip status={quote.status} />
+              <span className="px-2.5 py-0.5 text-[11px] font-semibold rounded-full bg-[var(--color-surface-muted)] text-[var(--color-text-secondary)] border border-[var(--color-border)]">
+                {quote.billingMode === "ON_ACCEPT" ? "Bills on Acceptance" : "Bills on Completion"}
+              </span>
             </div>
             <p className="mt-1 text-sm text-[var(--color-text-secondary)]">
               {quote.lead.serviceType} · Created on{" "}
@@ -266,6 +269,36 @@ export default async function QuoteDetailPage({ params }: PageProps) {
                       {formatAmount(quote.subtotal, currency)}
                     </td>
                   </tr>
+                  {quote.discountPence > 0 && (
+                    <tr>
+                      <td colSpan={3} className="py-1 text-right text-xs text-[var(--color-primary)]">
+                        Discount:
+                      </td>
+                      <td className="py-1 text-right font-mono text-xs text-[var(--color-primary)]">
+                        -{formatAmount(quote.discountPence, currency)}
+                      </td>
+                    </tr>
+                  )}
+                  {quote.taxPence > 0 && (
+                    <tr>
+                      <td colSpan={3} className="py-1 text-right text-xs text-[var(--color-text-secondary)]">
+                        Tax ({(quote.taxRateBps / 100).toFixed(quote.taxRateBps % 100 === 0 ? 0 : 1)}%):
+                      </td>
+                      <td className="py-1 text-right font-mono text-xs text-[var(--color-text)]">
+                        {formatAmount(quote.taxPence, currency)}
+                      </td>
+                    </tr>
+                  )}
+                  {quote.deliveryFeePence > 0 && (
+                    <tr>
+                      <td colSpan={3} className="py-1 text-right text-xs text-[var(--color-text-secondary)]">
+                        Delivery / Logistics Fee:
+                      </td>
+                      <td className="py-1 text-right font-mono text-xs text-[var(--color-text)]">
+                        {formatAmount(quote.deliveryFeePence, currency)}
+                      </td>
+                    </tr>
+                  )}
                   <tr>
                     <td colSpan={3} className="py-1 text-right text-sm font-bold text-[var(--color-text)]">
                       Total:
@@ -277,6 +310,12 @@ export default async function QuoteDetailPage({ params }: PageProps) {
                 </tfoot>
               </table>
             </div>
+            {quote.notes && (
+              <div className="mt-4 p-3 rounded-[var(--radius-md)] bg-[var(--color-surface-muted)] border border-[var(--color-border)] text-xs text-[var(--color-text-secondary)]">
+                <span className="font-semibold text-[var(--color-text)] block mb-1">Terms &amp; Notes:</span>
+                <p className="whitespace-pre-wrap">{quote.notes}</p>
+              </div>
+            )}
           </div>
 
           {/* Customer info card */}

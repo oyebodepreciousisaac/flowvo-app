@@ -8,6 +8,10 @@ import { Input } from "@/components/ui/Input";
 import { Button } from "@/components/ui/Button";
 import { SettlevoLogo } from "@/components/brand/SettlevoLogo";
 import { checkPasswordStrength } from "@/lib/password";
+import {
+  BUSINESS_CATEGORY_CONFIGS,
+  type BusinessCategory,
+} from "@/lib/business-presets";
 
 // ─── Password Strength Meter ──────────────────────────────────────────────────
 
@@ -80,6 +84,7 @@ export default function RegisterPage() {
   const router = useRouter();
 
   const [businessName, setBusinessName] = useState("");
+  const [businessCategory, setBusinessCategory] = useState<BusinessCategory>("GENERAL");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -114,7 +119,7 @@ export default function RegisterPage() {
       const res = await fetch("/api/auth/register", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ businessName, email, password, confirmPassword }),
+        body: JSON.stringify({ businessName, businessCategory, email, password, confirmPassword }),
       });
 
       const data = await res.json();
@@ -141,18 +146,18 @@ export default function RegisterPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[var(--color-bg)] flex flex-col items-center justify-center px-4 py-16">
-      <div className="w-full max-w-sm">
+    <div className="min-h-screen bg-[var(--color-bg)] flex flex-col items-center justify-center px-4 py-12">
+      <div className="w-full max-w-md">
         {/* Logo */}
-        <div className="flex flex-col items-center gap-3 mb-8">
+        <div className="flex flex-col items-center gap-3 mb-7">
           <SettlevoLogo variant="icon" size={48} className="drop-shadow-sm" />
           <h1 className="text-2xl font-bold tracking-tight text-[var(--color-text)]">Create your account</h1>
           <p className="text-sm text-[var(--color-text-secondary)] text-center">
-            Start automating your lead-to-cash workflow
+            Set up your order-to-payment workspace in under a minute
           </p>
         </div>
 
-        <div className="bg-[var(--color-surface)] rounded-[var(--radius-lg)] border border-[var(--color-border)] shadow-[var(--shadow-card)] p-6 flex flex-col gap-5">
+        <div className="bg-[var(--color-surface)] rounded-[var(--radius-lg)] border border-[var(--color-border)] shadow-[var(--shadow-card)] p-5 sm:p-6 flex flex-col gap-5">
           <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-4">
             <Input
               id="businessName"
@@ -161,11 +166,45 @@ export default function RegisterPage() {
               name="businessName"
               autoComplete="organization"
               required
-              placeholder="Dave's Plumbing"
+              placeholder="e.g. Stitch & Co., Studio K, or Mike's Repairs"
               value={businessName}
               error={errors.businessName}
               onChange={(e) => setBusinessName(e.target.value)}
             />
+
+            {/* Business Category Selector */}
+            <div className="space-y-1.5">
+              <label className="block text-xs font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider">
+                What type of business do you run?
+              </label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {Object.values(BUSINESS_CATEGORY_CONFIGS).map((cat) => {
+                  const active = businessCategory === cat.key;
+                  return (
+                    <button
+                      key={cat.key}
+                      type="button"
+                      onClick={() => setBusinessCategory(cat.key)}
+                      className={`text-left p-3 rounded-[var(--radius-md)] border transition-all cursor-pointer ${
+                        active
+                          ? "border-[var(--color-primary)] bg-[var(--color-primary-subtle)] ring-1 ring-[var(--color-primary)]"
+                          : "border-[var(--color-border)] bg-[var(--color-surface)] hover:bg-[var(--color-surface-muted)]"
+                      }`}
+                    >
+                      <div className="text-xs font-bold text-[var(--color-text)]">
+                        {cat.shortName}
+                      </div>
+                      <div className="text-[11px] text-[var(--color-text-muted)] mt-0.5 line-clamp-2">
+                        {cat.examples}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="text-[11px] text-[var(--color-text-muted)]">
+                Customizes your quote presets &amp; labels — you can change this anytime in Settings.
+              </p>
+            </div>
             <Input
               id="email"
               label="Email address"

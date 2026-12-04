@@ -1,14 +1,45 @@
 import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
 import { getCurrentSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { formatAmount } from "@/lib/currency";
 import { broadcastLiveEvent } from "@/lib/live-channel";
+import { rateLimit, getClientIp } from "@/lib/security";
+
+const RECEIPT_LIMIT = 10;
+const RECEIPT_WINDOW_MS = 60 * 60 * 1000;
+const MAX_RECEIPT_DATA_URL_CHARS = 2_800_000; // ~2MB base64 image cap
+
+const receiptSchema = z.object({
+  senderName: z.string().trim().max(120).optional(),
+  bankName: z.string().trim().max(120).optional(),
+  reference: z.string().trim().max(120).optional(),
+  note: z.string().trim().max(500).optional(),
+  receiptDataUrl: z
+    .string()
+    .max(MAX_RECEIPT_DATA_URL_CHARS, "Receipt image is too large (max ~2MB).")
+    .refine(
+      (val) => /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/i.test(val),
+      "Receipt must be a valid PNG, JPG, or WebP image."
+    )
+    .optional()
+    .nullable(),
+});
 
 export async function POST(
   request: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
   const { id: tokenOrId } = await context.params;
+  const ip = getClientIp(request);
+
+  const { allowed } = rateLimit(`receipt:${ip}:${tokenOrId}`, RECEIPT_LIMIT, RECEIPT_WINDOW_MS);
+  if (!allowed) {
+    return NextResponse.json(
+      { error: "Too many receipt submissions. Please try again later." },
+      { status: 429 }
+    );
+  }
 
   // 1. Try finding by quoteToken (public customer receipt submission)
   let quote = await prisma.quote.findUnique({
@@ -49,14 +80,22 @@ export async function POST(
     return NextResponse.json({ error: "Quote not found" }, { status: 404 });
   }
 
-  let body: any;
+  let body: unknown;
   try {
     body = await request.json();
   } catch {
     return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
   }
 
-  const { senderName, bankName, reference, note, receiptDataUrl } = body || {};
+  const parsed = receiptSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: "Validation failed", fields: parsed.error.flatten().fieldErrors },
+      { status: 422 }
+    );
+  }
+
+  const { senderName, bankName, reference, note, receiptDataUrl } = parsed.data;
 
   const invoice = quote.invoices[0];
   const currency = (quote.currency || quote.business.currency || "NGN").toUpperCase();
@@ -67,7 +106,7 @@ export async function POST(
     bankName: (bankName || "Bank Transfer").trim(),
     reference: (reference || invoice?.invoiceNumber || quote.quoteToken.slice(0, 8)).trim(),
     note: (note || "").trim(),
-    receiptDataUrl: receiptDataUrl ? String(receiptDataUrl) : null,
+    receiptDataUrl: receiptDataUrl || null,
     amount: quote.total,
     currency,
     submittedAt: new Date().toISOString(),
@@ -76,7 +115,7 @@ export async function POST(
   const receiptJsonString = JSON.stringify(receiptDetailObj);
 
   // Store in ActivityLog
-  const activityLog = await prisma.activityLog.create({
+  await prisma.activityLog.create({
     data: {
       businessId: quote.businessId,
       leadId: quote.leadId,

@@ -4,8 +4,8 @@ import { sendEmail } from "@/lib/email";
 import { isValidGoogleReviewUrl } from "@/lib/review";
 import { reviewRequestHtml, reviewRequestText } from "@/lib/email-templates/review-request";
 import { formatAmount } from "@/lib/currency";
-import { getEffectivePaystackSecretKey, initializePaystackTransaction } from "@/lib/paystack";
-import { getEffectiveStripeSecretKey, createStripeCheckoutSession } from "@/lib/stripe";
+import { getEffectivePaystackSecretKey, initializePaystackTransaction, verifyPaystackTransaction } from "@/lib/paystack";
+import { getEffectiveStripeSecretKey, createStripeCheckoutSession, retrieveStripeCheckoutSession } from "@/lib/stripe";
 import { decryptField } from "@/lib/security";
 
 export async function processInvoicePaymentSuccess({
@@ -349,5 +349,123 @@ export async function generateInvoicePaymentLink({
   }
 
   return { paymentLinkUrl, paymentReference };
+}
+
+/**
+ * Server-side payment verification for customer return redirects (?paid=true).
+ * Never trusts query parameters alone — verifies status, amount, currency, and reference
+ * directly against Paystack or Stripe before marking an invoice PAID.
+ */
+export async function verifyAndConfirmInvoiceReturnPayment({
+  invoiceId,
+  reference,
+  trxref,
+  sessionId,
+  origin = "http://localhost:3000",
+}: {
+  invoiceId: string;
+  reference?: string | null;
+  trxref?: string | null;
+  sessionId?: string | null;
+  origin?: string;
+}): Promise<{ verified: boolean; reason?: string }> {
+  const invoice = await prisma.invoice.findUnique({
+    where: { id: invoiceId },
+    include: { business: true },
+  });
+
+  if (!invoice) {
+    return { verified: false, reason: "invoice_not_found" };
+  }
+
+  if (invoice.status === "PAID") {
+    return { verified: true, reason: "already_paid" };
+  }
+
+  const expectedCurrency = (invoice.currency || invoice.business.currency || "NGN").toUpperCase();
+
+  // 1. Stripe Checkout Session verification
+  const effectiveSessionId = sessionId || (invoice.gatewayPaymentId?.startsWith("cs_") ? invoice.gatewayPaymentId : null);
+  if (effectiveSessionId && effectiveSessionId.startsWith("cs_")) {
+    const customStripeKey = invoice.business.stripeSecretKey
+      ? decryptField(invoice.business.stripeSecretKey)
+      : null;
+    const stripeKey = getEffectiveStripeSecretKey(customStripeKey);
+    if (!stripeKey) {
+      return { verified: false, reason: "missing_stripe_key" };
+    }
+
+    try {
+      const session = await retrieveStripeCheckoutSession(effectiveSessionId, stripeKey);
+      const matchesInvoice =
+        session.metadata?.invoiceId === invoice.id ||
+        session.client_reference_id === invoice.id ||
+        (invoice.gatewayPaymentId && invoice.gatewayPaymentId === session.id);
+
+      if (
+        matchesInvoice &&
+        session.payment_status === "paid" &&
+        typeof session.amount_total === "number" &&
+        session.amount_total >= invoice.total &&
+        (session.currency || "").toUpperCase() === expectedCurrency
+      ) {
+        await processInvoicePaymentSuccess({
+          invoiceId: invoice.id,
+          gatewayPaymentId: session.id,
+          paymentReference: invoice.paymentReference || session.id,
+          origin,
+        });
+        return { verified: true };
+      }
+      return { verified: false, reason: "stripe_session_unpaid_or_mismatch" };
+    } catch (err) {
+      console.error("Stripe return verification failed:", err);
+      return { verified: false, reason: "stripe_verify_error" };
+    }
+  }
+
+  // 2. Paystack transaction verification
+  const paystackRef = trxref || reference || invoice.paymentReference;
+  if (paystackRef) {
+    const customPaystackKey = invoice.business.paystackSecretKey
+      ? decryptField(invoice.business.paystackSecretKey)
+      : null;
+    const paystackKey = getEffectivePaystackSecretKey(customPaystackKey);
+    if (!paystackKey) {
+      return { verified: false, reason: "missing_paystack_key" };
+    }
+
+    try {
+      const verification = await verifyPaystackTransaction(paystackRef, customPaystackKey);
+      const tx = verification.data;
+      const metaInvoiceId = tx?.metadata?.invoiceId;
+      const matchesInvoice =
+        metaInvoiceId === invoice.id ||
+        (invoice.paymentReference && invoice.paymentReference === paystackRef);
+
+      if (
+        verification.status &&
+        tx?.status === "success" &&
+        matchesInvoice &&
+        typeof tx.amount === "number" &&
+        tx.amount >= invoice.total &&
+        (tx.currency || "").toUpperCase() === expectedCurrency
+      ) {
+        await processInvoicePaymentSuccess({
+          invoiceId: invoice.id,
+          gatewayPaymentId: String(tx.id),
+          paymentReference: tx.reference || paystackRef,
+          origin,
+        });
+        return { verified: true };
+      }
+      return { verified: false, reason: "paystack_unpaid_or_mismatch" };
+    } catch (err) {
+      console.error("Paystack return verification failed:", err);
+      return { verified: false, reason: "paystack_verify_error" };
+    }
+  }
+
+  return { verified: false, reason: "no_verifiable_gateway_reference" };
 }
 

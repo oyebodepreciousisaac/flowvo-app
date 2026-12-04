@@ -2,7 +2,7 @@
 
 import React, { useState, useMemo } from "react";
 import Link from "next/link";
-import { StatusChip } from "@/components/ui/StatusChip";
+import { StatusChip, type StatusType } from "@/components/ui/StatusChip";
 import { formatAmount, convertCurrency } from "@/lib/currency";
 import { buildInvoicePaymentReminderWhatsAppUrl } from "@/lib/whatsapp";
 import {
@@ -58,6 +58,7 @@ export function InvoicesView({
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedStatus, setSelectedStatus] = useState<string>("ALL");
   const [isFilterModalOpen, setIsFilterModalOpen] = useState(false);
+  const [visibleCount, setVisibleCount] = useState(25);
 
   // Stats calculation
   const stats = useMemo(() => {
@@ -132,7 +133,7 @@ export function InvoicesView({
             className="flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text)] hover:border-[var(--color-primary)] hover:text-[var(--color-primary)] transition-colors cursor-pointer shadow-2xs"
           >
             <SlidersHorizontal className="w-3.5 h-3.5" />
-            <span>Categories</span>
+            <span>{selectedStatus === "ALL" ? "Categories" : activeCategory.label}</span>
             {selectedStatus !== "ALL" && (
               <span className="w-2 h-2 rounded-full bg-[var(--color-primary)]" />
             )}
@@ -140,15 +141,18 @@ export function InvoicesView({
         </div>
       </div>
 
-      {/* Horizontal Filter Tabs */}
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none text-xs font-medium border-b border-[var(--color-border)]">
+      {/* Horizontal Filter Tabs (Desktop only) */}
+      <div className="hidden sm:flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none text-xs font-medium border-b border-[var(--color-border)]">
         {INVOICE_CATEGORIES.map((cat) => {
           const isSelected = selectedStatus === cat.key;
           const stat = stats[cat.key] || { count: 0, totalAmount: 0 };
           return (
             <button
               key={cat.key}
-              onClick={() => setSelectedStatus(cat.key)}
+              onClick={() => {
+                setSelectedStatus(cat.key);
+                setVisibleCount(25);
+              }}
               className={`px-3 py-2 rounded-lg flex items-center gap-1.5 whitespace-nowrap transition-all cursor-pointer ${
                 isSelected
                   ? "bg-[var(--color-primary)] text-white font-semibold shadow-2xs"
@@ -221,8 +225,9 @@ export function InvoicesView({
           )}
         </div>
       ) : (
-        <div className="space-y-3">
-          {filteredInvoices.map((invoice) => {
+        <div className="space-y-4">
+          <div className="space-y-3">
+            {filteredInvoices.slice(0, visibleCount).map((invoice) => {
             const isOverdue = invoice.status === "OVERDUE";
             const isDraft = invoice.status === "DRAFT";
             const isSent = invoice.status === "SENT";
@@ -265,7 +270,7 @@ export function InvoicesView({
                     >
                       {invoice.customerName}
                     </Link>
-                    <StatusChip status={invoice.status as any} />
+                    <StatusChip status={invoice.status as StatusType} />
                     {isSent && invoice.emailDeliveryStatus === "BOUNCED" && (
                       <span className="text-[10px] sm:text-[11px] font-semibold px-1.5 sm:px-2 py-0.5 rounded-full bg-[var(--color-status-overdue)] text-[var(--color-error)] border border-[#f8b4b4] shrink-0">
                         Bounced
@@ -339,6 +344,18 @@ export function InvoicesView({
               </div>
             );
           })}
+          </div>
+          {filteredInvoices.length > visibleCount && (
+            <div className="flex justify-center pt-2">
+              <button
+                type="button"
+                onClick={() => setVisibleCount((prev) => prev + 25)}
+                className="px-5 py-2.5 text-xs font-semibold rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] hover:bg-[var(--color-surface-muted)] text-[var(--color-text)] transition-colors cursor-pointer"
+              >
+                Show more ({filteredInvoices.length - visibleCount} remaining)
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -427,3 +444,4 @@ export function InvoicesView({
     </div>
   );
 }
+

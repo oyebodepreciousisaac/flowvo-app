@@ -2,8 +2,8 @@
 
 import React, { useState, useMemo } from "react";
 import Link from "next/link";
-import { StatusChip } from "@/components/ui/StatusChip";
-import { formatAmount } from "@/lib/currency";
+import { StatusChip, type StatusType } from "@/components/ui/StatusChip";
+import { formatAmount, convertCurrency } from "@/lib/currency";
 import {
   Search,
   SlidersHorizontal,
@@ -25,6 +25,7 @@ export interface QuoteItemData {
   customerName: string;
   customerEmail: string;
   total: number;
+  currency: string;
   status: string;
   quoteToken: string;
   sentAt: string | null;
@@ -39,6 +40,7 @@ export interface QuoteItemData {
 
 interface QuotesViewProps {
   initialQuotes: QuoteItemData[];
+  businessCurrency?: string;
 }
 
 const QUOTE_CATEGORIES = [
@@ -49,12 +51,13 @@ const QUOTE_CATEGORIES = [
   { key: "DECLINED", label: "Declined", icon: XCircle },
 ] as const;
 
-export function QuotesView({ initialQuotes }: QuotesViewProps) {
+export function QuotesView({ initialQuotes, businessCurrency = "NGN" }: QuotesViewProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedStatus, setSelectedStatus] = useState<string>("ALL");
   const [isFilterModalOpen, setIsFilterModalOpen] = useState(false);
+  const [visibleCount, setVisibleCount] = useState(25);
 
-  // Financial sums & counts per status category
+  // Financial sums & counts per status category (normalized to business currency)
   const stats = useMemo(() => {
     const map: Record<string, { count: number; totalAmount: number }> = {
       ALL: { count: initialQuotes.length, totalAmount: 0 },
@@ -67,15 +70,16 @@ export function QuotesView({ initialQuotes }: QuotesViewProps) {
     }
 
     for (const q of initialQuotes) {
-      map.ALL.totalAmount += q.total;
+      const normalizedTotal = convertCurrency(q.total, q.currency || businessCurrency, businessCurrency);
+      map.ALL.totalAmount += normalizedTotal;
       if (map[q.status]) {
         map[q.status].count += 1;
-        map[q.status].totalAmount += q.total;
+        map[q.status].totalAmount += normalizedTotal;
       }
     }
 
     return map;
-  }, [initialQuotes]);
+  }, [initialQuotes, businessCurrency]);
 
   // Filtered quotes list
   const filteredQuotes = useMemo(() => {
@@ -126,7 +130,7 @@ export function QuotesView({ initialQuotes }: QuotesViewProps) {
             className="flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text)] hover:border-[var(--color-primary)] hover:text-[var(--color-primary)] transition-colors cursor-pointer shadow-2xs"
           >
             <SlidersHorizontal className="w-3.5 h-3.5" />
-            <span>Categories</span>
+            <span>{selectedStatus === "ALL" ? "Categories" : activeCategory.label}</span>
             {selectedStatus !== "ALL" && (
               <span className="w-2 h-2 rounded-full bg-[var(--color-primary)]" />
             )}
@@ -134,15 +138,18 @@ export function QuotesView({ initialQuotes }: QuotesViewProps) {
         </div>
       </div>
 
-      {/* Horizontal Status Filter Tabs */}
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none text-xs font-medium border-b border-[var(--color-border)]">
+      {/* Horizontal Status Filter Tabs (Desktop only) */}
+      <div className="hidden sm:flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none text-xs font-medium border-b border-[var(--color-border)]">
         {QUOTE_CATEGORIES.map((cat) => {
           const isSelected = selectedStatus === cat.key;
           const stat = stats[cat.key] || { count: 0, totalAmount: 0 };
           return (
             <button
               key={cat.key}
-              onClick={() => setSelectedStatus(cat.key)}
+              onClick={() => {
+                setSelectedStatus(cat.key);
+                setVisibleCount(25);
+              }}
               className={`px-3 py-2 rounded-lg flex items-center gap-1.5 whitespace-nowrap transition-all cursor-pointer ${
                 isSelected
                   ? "bg-[var(--color-primary)] text-white font-semibold shadow-2xs"
@@ -215,8 +222,9 @@ export function QuotesView({ initialQuotes }: QuotesViewProps) {
           )}
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {filteredQuotes.map((quote) => {
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {filteredQuotes.slice(0, visibleCount).map((quote) => {
             const isDraft = quote.status === "DRAFT";
             const isSent = quote.status === "SENT";
             const isAccepted = quote.status === "ACCEPTED";
@@ -232,7 +240,7 @@ export function QuotesView({ initialQuotes }: QuotesViewProps) {
                 <div>
                   {/* Top row: Status chip & Quote Reference */}
                   <div className="flex items-center justify-between gap-2 mb-3">
-                    <StatusChip status={quote.status as any} />
+                    <StatusChip status={quote.status as StatusType} />
                     <span className="font-mono text-xs font-bold text-[var(--color-text-muted)]">
                       {quote.quoteNumber}
                     </span>
@@ -254,7 +262,7 @@ export function QuotesView({ initialQuotes }: QuotesViewProps) {
 
                   {/* Total quote amount */}
                   <div className="mt-3 text-lg font-bold font-mono text-[var(--color-text)]">
-                    {formatAmount(quote.total, "NGN")}
+                    {formatAmount(quote.total, quote.currency || businessCurrency)}
                   </div>
 
                   {/* Date details */}
@@ -307,17 +315,29 @@ export function QuotesView({ initialQuotes }: QuotesViewProps) {
 
                   {isAccepted && (
                     <Link
-                      href="/jobs"
+                      href={quote.jobs[0]?.id ? `/jobs/${quote.jobs[0].id}` : "/jobs"}
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-[var(--color-primary-subtle)] hover:bg-[#d6ece7] text-[var(--color-primary)] transition-colors"
                     >
                       <Briefcase className="w-3.5 h-3.5" />
-                      <span>View job</span>
+                      <span>View order / job</span>
                     </Link>
                   )}
                 </div>
               </div>
             );
           })}
+          </div>
+          {filteredQuotes.length > visibleCount && (
+            <div className="flex justify-center pt-2">
+              <button
+                type="button"
+                onClick={() => setVisibleCount((prev) => prev + 25)}
+                className="px-5 py-2.5 text-xs font-semibold rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] hover:bg-[var(--color-surface-muted)] text-[var(--color-text)] transition-colors cursor-pointer"
+              >
+                Show more ({filteredQuotes.length - visibleCount} remaining)
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -370,7 +390,7 @@ export function QuotesView({ initialQuotes }: QuotesViewProps) {
                       <div className="text-left">
                         <p className="text-xs font-semibold">{cat.label}</p>
                         <p className="text-[10px] text-[var(--color-text-muted)] font-mono">
-                          {formatAmount(stat.totalAmount, "NGN")}
+                          {formatAmount(stat.totalAmount, businessCurrency)}
                         </p>
                       </div>
                     </div>
@@ -406,3 +426,4 @@ export function QuotesView({ initialQuotes }: QuotesViewProps) {
     </div>
   );
 }
+

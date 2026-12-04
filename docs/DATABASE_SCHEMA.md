@@ -1,8 +1,8 @@
 # Settlevo (Flowvo) — Database Schema & Data Dictionary
 
-> **ORM:** Prisma v5  
-> **Database Engine:** PostgreSQL (Neon Serverless / Supabase in Production, SQLite in Local Dev)  
-> **Tenant Isolation Model:** Row-Level Logical Separation (`businessId` Foreign Key Constraint)  
+> **ORM:** Prisma v5 (`flowvo/prisma/schema.prisma`)  
+> **Database Engine:** PostgreSQL (Neon Serverless with `url` pooled + `directUrl`)  
+> **Tenant Isolation Model:** Row-Level Logical Separation (`businessId` Foreign Key Scoping)
 
 ---
 
@@ -10,112 +10,106 @@
 
 ```
 +--------------------+        1:N        +--------------------+
-|  BusinessProfile   | ----------------- |        User        |
+|      Business      | ----------------- |        User        |
 +--------------------+                   +--------------------+
-          |
-          | 1:N
-          +-----------------------------+-----------------------------+
-          |                             |                             |
-          v                             v                             v
-+--------------------+        +--------------------+        +--------------------+
-|        Lead        |        |       Quote        |        |        Job         |
-+--------------------+        +--------------------+        +--------------------+
-          |                             |                             |
-          | 1:N                         | 1:N                         | 1:1
-          v                             v                             v
-+--------------------+        +--------------------+        +--------------------+
-|    ActivityLog     |        |     QuoteItem      |        |      Invoice       |
-+--------------------+        +--------------------+        +--------------------+
-                                                                      |
-                                                                      | 1:N
-                                                                      v
-                                                            +--------------------+
-                                                            |   PaymentRecord    |
-                                                            +--------------------+
-                                                                      |
-                                                                      | 1:1
-                                                                      v
-                                                            +--------------------+
-                                                            |   ReviewRequest    |
-                                                            +--------------------+
+          |                                        | 1:N
+          | 1:N                                    v
+          |                              +--------------------+
+          |                              |      Session       |
+          |                              +--------------------+
+          +--------------------+--------------------+--------------------+
+          |                    |                    |                    |
+          v                    v                    v                    v
++--------------------+  +--------------------+  +--------------------+  +--------------------+
+|        Lead        |  |       Quote        |  |        Job         |  |      Invoice       |
++--------------------+  +--------------------+  +--------------------+  +--------------------+
+                                                                                  |
+                                                                                  | 1:N
+                                                                                  v
+                                                                        +--------------------+
+                                                                        |   ReviewRequest    |
+                                                                        +--------------------+
 ```
+
+All entities above also link into `ActivityLog` (`businessId` scoped, optional FKs to `leadId`, `quoteId`, `jobId`, `invoiceId`) for end-to-end event history.
 
 ---
 
 ## 2. Core Tables & Schemas
 
-### 2.1 `BusinessProfile`
-The top-level multi-tenant container for an independent trade company.
+### 2.1 `Business`
+Top-level multi-tenant workspace for a custom-order maker, freelancer, tradesperson, or service business.
 
-| Field | Type | Modifiers | Description |
+| Field | Type | Modifiers / Default | Description |
 | :--- | :--- | :--- | :--- |
 | `id` | String | `@id @default(cuid())` | Primary key |
-| `slug` | String | `@unique` | URL slug for public portal (e.g. `apex-plumbing-d1jf`) |
-| `name` | String | | Legal trading name |
-| `phone` | String | | Contact telephone number |
-| `email` | String | | Business notification email |
-| `currency` | String | `@default("NGN")` | Primary operating currency (`NGN`, `USD`, `GBP`, `EUR`) |
-| `address` | String? | | Physical trading address |
-| `logoUrl` | String? | | Branded vector/raster logo URL |
-| `googleReviewUrl` | String? | | Public Google Business review deep-link |
-| `bankDetailsEncrypted` | String? | | AES-256-GCM cipher string containing bank details |
-| `paystackSubaccountCode` | String? | | Linked Paystack subaccount ID for split settlement |
-| `createdAt` | DateTime | `@default(now())` | Registration timestamp |
+| `name` | String | | Business display name |
+| `slug` | String | `@unique` | URL slug for public enquiry form (`/enquiry/[slug]`) |
+| `email` | String | | Business contact & reply-to email |
+| `phone` | String? | | Customer-facing phone / WhatsApp number |
+| `address` | String? | | Business physical / studio address |
+| `country` | String | `@default("GB")` | ISO country code (`NG`, `GB`, `US`, `GH`, etc.) |
+| `currency` | String | `@default("GBP")` | Default operating currency (`NGN`, `GBP`, `USD`, `EUR`, etc.) |
+| `paymentGateway` | String | `@default("MANUAL")` | `"MANUAL"` \| `"PAYSTACK"` \| `"STRIPE"` |
+| `paystackPublicKey` | String? | | Optional BYOK Paystack public key |
+| `paystackSecretKey` | String? | | Optional BYOK Paystack secret (AES-256-GCM encrypted) |
+| `paystackSubaccountCode` | String? | | Linked Paystack subaccount ID (`ACCT_xxxx`) |
+| `bankName` | String? | | Direct transfer bank name |
+| `bankCode` | String? | | Bank code (e.g. CBN 3-digit code `"058"`) |
+| `bankAccountNumber` | String? | | Settlement account number / NUBAN |
+| `bankAccountName` | String? | | Resolved account holder name |
+| `stripePublishableKey` | String? | | Optional BYOK Stripe publishable key |
+| `stripeSecretKey` | String? | | Optional BYOK Stripe secret (AES-256-GCM encrypted) |
+| `paymentsEnabled` | Boolean | `@default(false)` | Enables gateway payment link generation |
+| `googleReviewUrl` | String? | | Public Google Business review URL |
+| `paymentDetails` | String? | | Encrypted JSON stringified bank details & transfer notes |
+| `logoUrl` | String? | | Business logo URL or optimized base64 data URI |
+| `notificationPhone` | String? | | Owner WhatsApp number for customer proof alerts |
+| `pushSubscriptions` | String? | | JSON array of Web Push subscriptions |
+| `quoteFollowUpDelayDays` | Int | `@default(3)` | Days before stalled-quote follow-up reminder |
+| `reviewReminderDelayDays` | Int | `@default(4)` | Days before post-payment review reminder |
+| `businessCategory` | String | `@default("GENERAL")` | `"GENERAL"` \| `"CUSTOM_ORDERS"` \| `"FREELANCE"` \| `"TRADES"` |
+| `workLabel` | String | `@default("Orders & Jobs")` | Customizable nav/work label (`"Orders"`, `"Projects"`, `"Jobs"`) |
+| `defaultBillingMode` | String | `@default("ON_COMPLETE")` | `"ON_ACCEPT"` \| `"ON_COMPLETE"` |
+| `servicePresets` | String? | | JSON array of reusable `{ id, label, description, unitPricePence }` presets |
+| `createdAt` / `updatedAt` | DateTime | `@default(now())` / `@updatedAt` | Timestamps |
 
-### 2.2 `User` & `Session`
-Authentication and role-based access management.
-
-- `User`: Contains hashed password (`bcrypt` salt rounds = 12), user email, name, role (`BUSINESS_OWNER`, `STAFF`), and foreign key `businessId`.
-- `Session`: High-entropy session token stored with strict expiration timestamp.
+### 2.2 `User`, `Session`, `PasswordResetToken`
+- `User`: `id`, `email` (`@unique`), `passwordHash` (`bcrypt` 12 rounds), `name?`, `businessId` (`onDelete: Cascade`).
+- `Session`: `id`, `sessionToken` (`@unique`), `userId` (`onDelete: Cascade`), `expires`.
+- `PasswordResetToken`: `id`, `token` (`@unique`), `email`, `expires`.
 
 ### 2.3 `Lead`
-Inbound commercial inquiries captured from public portals or created by operators.
+Customer enquiries from `/enquiry/[businessSlug]` or logged manually via `POST /api/leads`.
 
-| Field | Type | Description |
-| :--- | :--- | :--- |
-| `id` | String | Primary Key |
-| `businessId` | String | Foreign key to `BusinessProfile` |
-| `name` | String | Customer full name |
-| `email` | String | Customer email |
-| `phone` | String | Customer phone number |
-| `serviceRequired` | String | High-level service classification |
-| `description` | String | Specific job requirements / customer notes |
-| `budgetPreference` | String? | Stated budget expectation |
-| `status` | Enum | `NEW`, `CONTACTED`, `QUALIFIED`, `WON`, `LOST` |
+- Fields: `id`, `businessId`, `customerName`, `phone`, `email`, `serviceType`, `description`, `source?`, `status` (`NEW` | `CONTACTED` | `QUOTED` | `WON` | `LOST`), `createdAt`, `updatedAt`.
 
-### 2.4 `Quote` & `QuoteItem`
-Estimates delivered to prospective clients.
+### 2.4 `Quote`
+Itemized proposals with tokenized public acceptance portals (`/q/[quoteToken]`).
 
-- `Quote`: Contains `businessId`, `leadId`, `totalAmount`, `status` (`DRAFT`, `SENT`, `ACCEPTED`, `DECLINED`), and `quoteToken` (256-bit token for public access).
-- `QuoteItem`: Line-item breakdown with description, quantity, unit price, and total line amount.
+- Fields: `id`, `leadId`, `businessId`, `quoteToken` (`@unique`), `lineItems` (JSON stringified array), `subtotal` (minor currency units), `discountPence` (`@default(0)`), `taxRateBps` (`@default(0)`, basis points e.g. `750` = `7.5%`), `taxPence` (`@default(0)`), `deliveryFeePence` (`@default(0)`), `total` (minor currency units), `currency` (`@default("GBP")`), `notes?`, `billingMode` (`@default("ON_COMPLETE")`), `status` (`DRAFT` | `SENT` | `ACCEPTED` | `DECLINED`), `sentAt?`, `followUpSentAt?`, `acceptedAt?`, `declinedAt?`.
 
 ### 2.5 `Job`
-Active operational task generated upon quote acceptance.
+Active order/project/job created when a quote is accepted.
 
-- Status states: `SCHEDULED` $\rightarrow$ `IN_PROGRESS` $\rightarrow$ `COMPLETE` / `CANCELLED`.
-- Contains scheduled start and end dates, technician assignment, and customer location.
+- Fields: `id`, `quoteId?`, `leadId?`, `businessId`, `customerName`, `customerEmail`, `customerPhone`, `description`, `lineItems?` (JSON stringified), `amount`, `currency`, `scheduledDate?`, `status` (`SCHEDULED` | `IN_PROGRESS` | `COMPLETE`), `completedAt?`.
 
-### 2.6 `Invoice` & `PaymentRecord`
-Settlement instruments and financial audit records.
+### 2.6 `Invoice`
+Invoices auto-created on acceptance (`ON_ACCEPT`), auto-drafted on job completion (`ON_COMPLETE`), or created directly via `POST /api/invoices`.
 
-- `Invoice`: Sequential `invoiceNumber` (`INV-001`), `businessId`, `jobId`, `totalAmount`, `currency`, `dueDate`, `paymentStatus` (`DRAFT`, `SENT`, `PAID`, `OVERDUE`, `CANCELLED`).
-- `PaymentRecord`: Idempotent audit record storing transaction reference, gateway provider (`PAYSTACK`, `STRIPE`, `MANUAL`), amount paid, and timestamp.
+- Fields: `id`, `jobId?`, `quoteId?`, `leadId?`, `businessId`, `customerName`, `customerEmail`, `invoiceNumber` (`INV-001` etc.), `lineItems` (JSON stringified), `subtotal`, `discountPence`, `taxRateBps`, `taxPence`, `deliveryFeePence`, `total`, `currency`, `notes?`, `paymentLinkUrl?`, `paymentReference?` (`@unique`), `gatewayPaymentId?`, `status` (`DRAFT` | `SENT` | `PAID` | `OVERDUE`), `sentAt?`, `paidAt?`, `dueDate`, `emailDeliveryStatus` (`PENDING` | `DELIVERED` | `BOUNCED`).
 
-### 2.7 `ReviewRequest`
-Autonomous customer reputation loop.
-
-- Tracks dispatch of Google Review requests upon invoice clearance, follow-up count, and customer unsubscribe preferences.
+### 2.7 `ReviewRequest` & `ActivityLog`
+- `ReviewRequest`: `id`, `invoiceId`, `jobId?`, `businessId`, `customerName`, `customerEmail`, `status` (`PENDING` | `SENT` | `REMINDER_SENT`), `sentAt?`, `reminderSentAt?`, `unsubscribeToken` (`@unique`), `unsubscribedAt?`.
+- `ActivityLog`: `id`, `businessId`, `leadId?`, `jobId?`, `quoteId?`, `invoiceId?`, `entityType`, `entityId`, `eventType`, `status`, `detail?`, `occurredAt`.
 
 ---
 
-## 3. Database Indexes for High-Performance Queries
+## 3. Database Indexes
 
-To ensure constant-time queries across tenant-isolated tables, Settlevo enforces multi-column B-Tree indexes:
-
-```prisma
-@@index([businessId, status])        // Optimized lead/quote/job dashboard filtering
-@@index([businessId, paymentStatus]) // Fast overdue invoice retrieval
-@@index([quoteToken])                // O(1) customer quote portal lookup
-@@index([invoiceNumber, businessId]) // Fast sequential invoice verification
-```
-
+- `Lead`: `@@index([businessId, status])`
+- `Quote`: `@@index([businessId, status, sentAt])`
+- `Job`: `@@index([businessId, status, scheduledDate])`
+- `Invoice`: `@@index([businessId, status, dueDate])` and `@@index([paymentReference])`
+- `ReviewRequest`: `@@index([businessId, status, sentAt])`
+- `ActivityLog`: `@@index([businessId, occurredAt])`
