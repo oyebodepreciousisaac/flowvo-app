@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { getCurrentSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { QuoteEditor } from "./QuoteEditor";
-import { parseServicePresets, type BillingMode } from "@/lib/business-presets";
+import { normalizeBillingMode, parseServicePresets, type BillingMode } from "@/lib/business-presets";
 import { NewLeadModal } from "@/app/(app)/leads/NewLeadModal";
 import { ArrowLeft, UserCheck } from "lucide-react";
 
@@ -38,13 +38,13 @@ export default async function NewQuotePage({ searchParams }: PageProps) {
       currency: true,
       businessCategory: true,
       defaultBillingMode: true,
+      defaultDepositPercent: true,
       servicePresets: true,
     },
   });
   const businessCurrency = business?.currency || "NGN";
   const presets = parseServicePresets(business?.servicePresets, business?.businessCategory);
-  const defaultBillingMode: BillingMode =
-    business?.defaultBillingMode === "ON_ACCEPT" ? "ON_ACCEPT" : "ON_COMPLETE";
+  const defaultBillingMode: BillingMode = normalizeBillingMode(business?.defaultBillingMode);
 
   // If no lead found by param, fetch recent leads to offer selection
   const availableLeads = !lead
@@ -89,6 +89,7 @@ export default async function NewQuotePage({ searchParams }: PageProps) {
           currency={businessCurrency}
           presets={presets}
           defaultBillingMode={defaultBillingMode}
+          defaultDepositPercent={business?.defaultDepositPercent}
         />
       ) : (
         <div className="bg-[var(--color-surface)] border border-[var(--color-border)] rounded-[var(--radius-lg)] p-6 shadow-[var(--shadow-card)] space-y-4">

@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { NextRequest } from "next/server";
 import crypto from "crypto";
-import { computeQuoteTotals } from "@/lib/quote-pricing";
+import { computeDepositSplit, computeQuoteTotals } from "@/lib/quote-pricing";
 import {
   BUSINESS_CATEGORY_CONFIGS,
   getCategoryConfig,
@@ -278,6 +278,98 @@ describe("Phase 2: API Workflows (Manual Lead, Draft Edit, Billing Mode Accept, 
     expect(data.invoice.total).toBe(3750000);
     expect(data.invoice.deliveryFeePence).toBe(250000);
     expect(data.payment?.invoiceId).toBe(data.invoice.id);
+  }, 90000);
+
+  it("computes custom deposit splits (e.g. 80/20, 70/30, odd totals) with zero rounding loss", () => {
+    const split80 = computeDepositSplit(5000000, 80);
+    expect(split80).toEqual({
+      depositPercent: 80,
+      balancePercent: 20,
+      depositAmount: 4000000,
+      balanceAmount: 1000000,
+    });
+
+    const oddSplit = computeDepositSplit(10001, 70);
+    expect(oddSplit.depositAmount + oddSplit.balanceAmount).toBe(10001);
+  });
+
+  it("rejects SPLIT quote creation when custom depositPercent is missing or invalid", async () => {
+    const { POST: createQuote } = await import("@/app/api/quotes/route");
+    const req = new NextRequest("http://localhost:3000/api/quotes", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", origin: "http://localhost:3000" },
+      body: JSON.stringify({
+        leadId: sharedLeadId,
+        currency: "NGN",
+        lineItems: [{ description: "Custom Order", quantity: 1, unitPricePence: 1000000 }],
+        billingMode: "SPLIT",
+      }),
+    });
+    const res = await createQuote(req);
+    expect(res.status).toBe(422);
+  }, 90000);
+
+  it("bills custom 80/20 split: creates 80% deposit invoice on accept and 20% balance invoice on completion", async () => {
+    const { POST: createQuote } = await import("@/app/api/quotes/route");
+    const { POST: acceptQuote } = await import("@/app/api/quotes/[id]/accept/route");
+    const { PATCH: updateJob } = await import("@/app/api/jobs/[id]/route");
+
+    const createReq = new NextRequest("http://localhost:3000/api/quotes", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", origin: "http://localhost:3000" },
+      body: JSON.stringify({
+        leadId: sharedLeadId,
+        currency: "NGN",
+        lineItems: [{ description: "80/20 Split Crochet Package", quantity: 1, unitPricePence: 5000000 }],
+        billingMode: "SPLIT",
+        depositPercent: 80,
+      }),
+    });
+    const createRes = await createQuote(createReq);
+    const created = await createRes.json();
+    expect(createRes.status).toBe(201);
+    expect(created.quoteId).toBeTruthy();
+
+    const savedQuote = await prisma.quote.findUnique({ where: { id: created.quoteId } });
+    expect(savedQuote?.billingMode).toBe("SPLIT");
+    expect(savedQuote?.depositPercent).toBe(80);
+
+    await prisma.quote.update({
+      where: { id: created.quoteId },
+      data: { status: "SENT", sentAt: new Date() },
+    });
+
+    const acceptReq = new NextRequest(`http://localhost:3000/api/quotes/${created.quoteToken}/accept`, {
+      method: "POST",
+    });
+    const acceptRes = await acceptQuote(acceptReq, {
+      params: Promise.resolve({ id: created.quoteToken }),
+    });
+    const accepted = await acceptRes.json();
+    expect(acceptRes.status).toBe(200);
+    expect(accepted.invoice.paymentPhase).toBe("DEPOSIT");
+    expect(accepted.invoice.total).toBe(4000000);
+    expect(accepted.payment.total).toBe(4000000);
+
+    const completeReq = new NextRequest(`http://localhost:3000/api/jobs/${accepted.job.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", origin: "http://localhost:3000" },
+      body: JSON.stringify({ status: "COMPLETE" }),
+    });
+    const completeRes = await updateJob(completeReq, {
+      params: Promise.resolve({ id: accepted.job.id }),
+    });
+    const completed = await completeRes.json();
+    expect(completeRes.status).toBe(200);
+    expect(completed.invoice.paymentPhase).toBe("BALANCE");
+    expect(completed.invoice.total).toBe(1000000);
+
+    const invoicesForQuote = await prisma.invoice.findMany({
+      where: { quoteId: created.quoteId },
+      orderBy: { createdAt: "asc" },
+    });
+    expect(invoicesForQuote.length).toBe(2);
+    expect(invoicesForQuote.map((i) => i.paymentPhase)).toEqual(["DEPOSIT", "BALANCE"]);
   }, 90000);
 
   it("creates a direct invoice without a quote via POST /api/invoices", async () => {

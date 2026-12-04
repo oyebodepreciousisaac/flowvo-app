@@ -9,7 +9,8 @@ const withRequestCache =
     ? cache
     : <T extends (...args: never[]) => unknown>(fn: T): T => fn;
 
-const SESSION_COOKIE_NAME = "flowvo_session";
+const SESSION_COOKIE_NAME = "settlevo_session";
+const LEGACY_SESSION_COOKIE_NAME = "flowvo_session";
 const SESSION_MAX_AGE_DAYS = 30;
 
 // OWASP 2026 recommendation: minimum bcrypt cost factor 12.
@@ -58,7 +59,9 @@ export async function createSession(userId: string): Promise<string> {
  */
 export const getCurrentSession = withRequestCache(async function getCurrentSession() {
   const cookieStore = await cookies();
-  const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
+  const token =
+    cookieStore.get(SESSION_COOKIE_NAME)?.value ??
+    cookieStore.get(LEGACY_SESSION_COOKIE_NAME)?.value;
 
   if (!token) {
     return null;
@@ -90,12 +93,15 @@ export const getCurrentSession = withRequestCache(async function getCurrentSessi
 
 export async function destroySession(): Promise<void> {
   const cookieStore = await cookies();
-  const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
+  const token =
+    cookieStore.get(SESSION_COOKIE_NAME)?.value ??
+    cookieStore.get(LEGACY_SESSION_COOKIE_NAME)?.value;
 
   if (token) {
     await prisma.session.delete({ where: { sessionToken: token } }).catch(() => {});
-    cookieStore.delete(SESSION_COOKIE_NAME);
   }
+  cookieStore.delete(SESSION_COOKIE_NAME);
+  cookieStore.delete(LEGACY_SESSION_COOKIE_NAME);
 }
 
 export function generateSlug(name: string): string {

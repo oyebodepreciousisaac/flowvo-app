@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { Plus, Trash2, AlertCircle, Coins, Loader2 } from "lucide-react";
 import { formatAmount, getCurrencySymbol, SUPPORTED_CURRENCIES } from "@/lib/currency";
 import type { BillingMode, ServicePreset } from "@/lib/business-presets";
-import { computeQuoteTotals } from "@/lib/quote-pricing";
+import { computeDepositSplit, computeQuoteTotals } from "@/lib/quote-pricing";
 
 interface LeadData {
   id: string;
@@ -30,6 +30,7 @@ export interface InitialQuoteEditData {
   deliveryFeePence: number;
   notes?: string | null;
   billingMode: BillingMode;
+  depositPercent?: number;
 }
 
 interface QuoteEditorProps {
@@ -37,6 +38,7 @@ interface QuoteEditorProps {
   currency?: string;
   presets?: ServicePreset[];
   defaultBillingMode?: BillingMode;
+  defaultDepositPercent?: number | null;
   initialQuote?: InitialQuoteEditData;
 }
 
@@ -66,6 +68,7 @@ export function QuoteEditor({
   currency = "NGN",
   presets = [],
   defaultBillingMode = "ON_COMPLETE",
+  defaultDepositPercent = null,
   initialQuote,
 }: QuoteEditorProps) {
   const router = useRouter();
@@ -113,6 +116,15 @@ export function QuoteEditor({
   const [billingMode, setBillingMode] = useState<BillingMode>(
     initialQuote?.billingMode || defaultBillingMode
   );
+  const [depositPercentStr, setDepositPercentStr] = useState<string>(() => {
+    const initialPct =
+      initialQuote?.billingMode === "SPLIT"
+        ? initialQuote.depositPercent
+        : defaultBillingMode === "SPLIT"
+        ? defaultDepositPercent
+        : null;
+    return initialPct && initialPct >= 1 && initialPct <= 99 ? String(initialPct) : "";
+  });
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -230,6 +242,15 @@ export function QuoteEditor({
       return;
     }
 
+    const parsedDepositPct = depositPercentStr.trim() ? parseInt(depositPercentStr.trim(), 10) : NaN;
+    if (
+      billingMode === "SPLIT" &&
+      (isNaN(parsedDepositPct) || parsedDepositPct < 1 || parsedDepositPct > 99)
+    ) {
+      setErrorMsg("Please enter how much percentage the customer pays upfront (1% to 99%).");
+      return;
+    }
+
     setIsSubmitting(true);
 
     try {
@@ -244,6 +265,7 @@ export function QuoteEditor({
         deliveryFeePence: pricing.deliveryFeePence,
         notes: notes.trim() || null,
         billingMode,
+        ...(billingMode === "SPLIT" ? { depositPercent: parsedDepositPct } : {}),
       };
 
       const res = await fetch(endpoint, {
@@ -513,12 +535,12 @@ export function QuoteEditor({
           />
         </div>
 
-        {/* Per-Quote Payment Timing */}
-        <div className="space-y-2 pt-2 border-t border-[var(--color-border)]">
+        {/* Per-Quote Payment Timing & Split Deposit */}
+        <div className="space-y-3 pt-2 border-t border-[var(--color-border)]">
           <span className="block text-[11px] font-semibold text-[var(--color-text-secondary)] uppercase">
-            When should this customer be invoiced?
+            How should this customer pay?
           </span>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
             <button
               type="button"
               onClick={() => setBillingMode("ON_ACCEPT")}
@@ -529,10 +551,27 @@ export function QuoteEditor({
               }`}
             >
               <div className="text-xs font-bold text-[var(--color-text)]">
-                Request payment on acceptance
+                Full payment upfront
               </div>
               <div className="text-[11px] text-[var(--color-text-secondary)] mt-0.5">
-                Best for custom orders (crocheting, tailoring, baking) paid before production starts.
+                Customer pays 100% right when they agree to your quote.
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setBillingMode("SPLIT")}
+              className={`text-left p-3 rounded-[var(--radius-md)] border transition-all cursor-pointer ${
+                billingMode === "SPLIT"
+                  ? "border-[var(--color-primary)] bg-[var(--color-primary-subtle)] ring-1 ring-[var(--color-primary)]"
+                  : "border-[var(--color-border)] bg-[var(--color-surface)] hover:bg-[var(--color-surface-muted)]"
+              }`}
+            >
+              <div className="text-xs font-bold text-[var(--color-text)]">
+                Deposit + Final Balance
+              </div>
+              <div className="text-[11px] text-[var(--color-text-secondary)] mt-0.5">
+                You choose the upfront % (e.g. 80/20 or 70/30). Rest is billed when done.
               </div>
             </button>
 
@@ -546,13 +585,87 @@ export function QuoteEditor({
               }`}
             >
               <div className="text-xs font-bold text-[var(--color-text)]">
-                Invoice after work is completed
+                Pay after work is done
               </div>
               <div className="text-[11px] text-[var(--color-text-secondary)] mt-0.5">
-                Best for repairs, installations, and freelance deliverables billed on completion.
+                Invoice is created only after you finish the order or job.
               </div>
             </button>
           </div>
+
+          {billingMode === "SPLIT" && (
+            <div className="p-3.5 rounded-[var(--radius-md)] border border-[var(--color-primary)]/40 bg-[var(--color-primary-subtle)]/40 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-1">
+                  <label className="block text-xs font-bold text-[var(--color-text)]">
+                    How much % upfront deposit?
+                  </label>
+                  <p className="text-[11px] text-[var(--color-text-secondary)]">
+                    Type your own percentage (1%–99%) or pick a common split:
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  {[50, 70, 80].map((pct) => (
+                    <button
+                      key={pct}
+                      type="button"
+                      onClick={() => setDepositPercentStr(String(pct))}
+                      className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
+                        depositPercentStr === String(pct)
+                          ? "bg-[var(--color-primary)] text-white border-[var(--color-primary)]"
+                          : "bg-[var(--color-surface)] text-[var(--color-text-secondary)] border-[var(--color-border)] hover:text-[var(--color-text)]"
+                      }`}
+                    >
+                      {pct}/{100 - pct}
+                    </button>
+                  ))}
+                  <div className="relative w-20">
+                    <input
+                      type="number"
+                      min={1}
+                      max={99}
+                      step={1}
+                      placeholder="e.g. 80"
+                      value={depositPercentStr}
+                      onChange={(e) => setDepositPercentStr(e.target.value)}
+                      className="w-full h-9 pl-2.5 pr-6 text-xs font-mono font-bold rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text)] focus:outline-none focus:border-[var(--color-primary)]"
+                    />
+                    <span className="absolute right-2 top-1/2 -translate-y-1/2 text-xs font-semibold text-[var(--color-text-muted)]">
+                      %
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {(() => {
+                const pct = parseInt(depositPercentStr, 10);
+                if (!isNaN(pct) && pct >= 1 && pct <= 99 && pricing.total > 0) {
+                  const splitPreview = computeDepositSplit(pricing.total, pct);
+                  return (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 border-t border-[var(--color-border)] text-xs">
+                      <div className="px-3 py-2 rounded-lg bg-[var(--color-surface)] border border-[var(--color-border)] flex items-center justify-between">
+                        <span className="text-[var(--color-text-secondary)]">
+                          Deposit now ({splitPreview.depositPercent}%):
+                        </span>
+                        <span className="font-mono font-bold text-[var(--color-primary)]">
+                          {formatAmount(splitPreview.depositAmount, selectedCurrency)}
+                        </span>
+                      </div>
+                      <div className="px-3 py-2 rounded-lg bg-[var(--color-surface)] border border-[var(--color-border)] flex items-center justify-between">
+                        <span className="text-[var(--color-text-secondary)]">
+                          Balance when done ({splitPreview.balancePercent}%):
+                        </span>
+                        <span className="font-mono font-bold text-[var(--color-text)]">
+                          {formatAmount(splitPreview.balanceAmount, selectedCurrency)}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                }
+                return null;
+              })()}
+            </div>
+          )}
         </div>
 
         {/* Running Totals Summary */}

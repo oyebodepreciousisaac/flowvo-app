@@ -9,7 +9,9 @@ export function proxy(request: NextRequest) {
     return NextResponse.next();
   }
 
-  const sessionToken = request.cookies.get("flowvo_session")?.value;
+  const sessionToken =
+    request.cookies.get("settlevo_session")?.value ??
+    request.cookies.get("flowvo_session")?.value;
 
   if (!sessionToken) {
     // API routes must return JSON 401, never HTML redirect

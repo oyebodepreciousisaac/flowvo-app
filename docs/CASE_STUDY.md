@@ -1,6 +1,6 @@
-# Settlevo (Flowvo) — Product Case Study
+# Settlevo — Product Case Study
 
-> **Product:** Settlevo (internal package `flowvo`)  
+> **Product:** Settlevo (app directory `flowvo/` for Vercel deployment)  
 > **Audience:** Solo Entrepreneurs, Custom-Order Makers, Freelancers & Field Service Providers  
 > **Tech Stack:** Next.js 16 (App Router), React 19, TypeScript, PostgreSQL (Neon), Prisma ORM, Tailwind CSS, Paystack, Stripe, Resend
 

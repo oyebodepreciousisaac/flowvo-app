@@ -33,7 +33,7 @@ export function LiveStatusBadge({ className = "" }: { className?: string }) {
   return (
     <div
       className={`inline-flex items-center gap-1.5 sm:gap-2 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full border border-[var(--color-border)] bg-[var(--color-surface)] text-xs text-[var(--color-text-secondary)] shadow-2xs select-none shrink-0 ${className}`}
-      title="Live real-time sync active — changes from customers or background crons update automatically"
+      title="Auto-refresh active — new customer replies and payments show up automatically"
     >
       <div className="flex items-center gap-1.5">
         <span className="relative flex h-1.5 w-1.5 sm:h-2 sm:w-2">
@@ -54,7 +54,7 @@ export function LiveStatusBadge({ className = "" }: { className?: string }) {
       <span className="hidden sm:inline text-[var(--color-border-strong)]">|</span>
 
       <span className="hidden sm:inline text-[11px] text-[var(--color-text-muted)]">
-        {isSyncing ? "Syncing..." : timeAgoStr}
+        {isSyncing ? "Updating..." : timeAgoStr}
       </span>
 
       <button
@@ -62,8 +62,8 @@ export function LiveStatusBadge({ className = "" }: { className?: string }) {
         onClick={() => triggerManualSync()}
         disabled={isSyncing}
         className="p-0.5 rounded-full hover:bg-[var(--color-surface-muted)] text-[var(--color-text-muted)] hover:text-[var(--color-text)] transition-colors focus:outline-none focus:ring-1 focus:ring-[var(--color-primary)]"
-        title="Force refresh now"
-        aria-label="Force refresh now"
+        title="Refresh now"
+        aria-label="Refresh now"
       >
         <RefreshCw
           className={`w-3 h-3 ${isSyncing ? "animate-spin text-[var(--color-primary)]" : ""}`}

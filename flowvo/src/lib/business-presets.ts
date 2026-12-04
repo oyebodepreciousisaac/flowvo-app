@@ -1,5 +1,10 @@
 export type BusinessCategory = "GENERAL" | "CUSTOM_ORDERS" | "FREELANCE" | "TRADES";
-export type BillingMode = "ON_ACCEPT" | "ON_COMPLETE";
+export type BillingMode = "ON_ACCEPT" | "ON_COMPLETE" | "SPLIT";
+
+export function normalizeBillingMode(value?: string | null): BillingMode {
+  if (value === "ON_ACCEPT" || value === "SPLIT") return value;
+  return "ON_COMPLETE";
+}
 
 export interface ServicePreset {
   id: string;

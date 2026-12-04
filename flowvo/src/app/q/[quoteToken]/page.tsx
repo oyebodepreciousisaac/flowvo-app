@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import Link from "next/link";
 import type { Metadata } from "next";
 import { prisma } from "@/lib/prisma";
 import { StatusChip } from "@/components/ui/StatusChip";
@@ -7,6 +8,7 @@ import { formatAmount } from "@/lib/currency";
 import { getNextInvoiceNumber } from "@/lib/invoice";
 import { generateInvoicePaymentLink, verifyAndConfirmInvoiceReturnPayment } from "@/lib/invoice-payment";
 import { parseBusinessBankDetails } from "@/lib/bank-details";
+import { computeDepositSplit } from "@/lib/quote-pricing";
 import { QuoteAcceptanceCard, PaymentInfo } from "./QuoteAcceptanceCard";
 import { Phone, Mail, ShieldCheck } from "lucide-react";
 
@@ -64,8 +66,7 @@ export default async function PublicQuotePage({ params, searchParams }: PageProp
       business: true,
       jobs: true,
       invoices: {
-        orderBy: { createdAt: "desc" },
-        take: 1,
+        orderBy: { createdAt: "asc" },
       },
       activityLogs: {
         where: { eventType: "payment.receipt_submitted" },
@@ -81,8 +82,14 @@ export default async function PublicQuotePage({ params, searchParams }: PageProp
 
   const currency = (quote.currency || quote.business.currency || "NGN").toUpperCase();
   const formattedTotal = formatAmount(quote.total, currency);
+  const splitSchedule =
+    quote.billingMode === "SPLIT"
+      ? computeDepositSplit(quote.total, quote.depositPercent || 50)
+      : null;
 
-  let invoice = quote.invoices[0];
+  let invoice =
+    quote.invoices.find((inv) => inv.paymentPhase === "DEPOSIT" || inv.paymentPhase === "FULL") ||
+    quote.invoices[0];
 
   // Verify gateway settlement server-side before marking paid (never trust ?paid=true alone)
   if (isPaidReturn && invoice && invoice.status !== "PAID") {
@@ -107,11 +114,18 @@ export default async function PublicQuotePage({ params, searchParams }: PageProp
     }
   }
 
-  // If quote is already accepted and set to bill on acceptance, auto-create invoice if missing
-  if (quote.status === "ACCEPTED" && quote.billingMode === "ON_ACCEPT" && !invoice) {
+  // If quote is already accepted and bills upfront (ON_ACCEPT or SPLIT), auto-create invoice if missing
+  if (
+    quote.status === "ACCEPTED" &&
+    (quote.billingMode === "ON_ACCEPT" || quote.billingMode === "SPLIT") &&
+    !invoice
+  ) {
     try {
       const invoiceNumber = await getNextInvoiceNumber(quote.businessId);
       const dueDate = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+      const isSplit = quote.billingMode === "SPLIT" && splitSchedule !== null;
+      const invTotal = isSplit ? splitSchedule.depositAmount : quote.total;
+
       invoice = await prisma.invoice.create({
         data: {
           quoteId: quote.id,
@@ -121,15 +135,26 @@ export default async function PublicQuotePage({ params, searchParams }: PageProp
           customerName: quote.lead.customerName,
           customerEmail: quote.lead.email,
           invoiceNumber,
-          lineItems: quote.lineItems,
-          subtotal: quote.subtotal,
-          discountPence: quote.discountPence,
-          taxRateBps: quote.taxRateBps,
-          taxPence: quote.taxPence,
-          deliveryFeePence: quote.deliveryFeePence,
+          lineItems: isSplit
+            ? JSON.stringify([
+                {
+                  id: "deposit-1",
+                  description: `Upfront Deposit (${splitSchedule.depositPercent}% of ${formattedTotal}) — ${quote.lead.serviceType}`,
+                  quantity: 1,
+                  unitPricePence: invTotal,
+                  lineTotalPence: invTotal,
+                },
+              ])
+            : quote.lineItems,
+          subtotal: isSplit ? invTotal : quote.subtotal,
+          discountPence: isSplit ? 0 : quote.discountPence,
+          taxRateBps: isSplit ? 0 : quote.taxRateBps,
+          taxPence: isSplit ? 0 : quote.taxPence,
+          deliveryFeePence: isSplit ? 0 : quote.deliveryFeePence,
           notes: quote.notes,
-          total: quote.total,
+          total: invTotal,
           currency,
+          paymentPhase: isSplit ? "DEPOSIT" : "FULL",
           status: "SENT",
           dueDate,
         },
@@ -179,6 +204,12 @@ export default async function PublicQuotePage({ params, searchParams }: PageProp
     invoiceId: invoice?.id || null,
     invoiceNumber: invoice?.invoiceNumber || null,
     invoiceStatus: invoice?.status || "SENT",
+    paymentPhase: invoice?.paymentPhase || (quote.billingMode === "SPLIT" ? "DEPOSIT" : "FULL"),
+    totalFormatted: invoice
+      ? formatAmount(invoice.total, currency)
+      : splitSchedule
+      ? formatAmount(splitSchedule.depositAmount, currency)
+      : formattedTotal,
     paidAtFormatted: invoice?.paidAt
       ? new Date(invoice.paidAt).toLocaleDateString("en-GB", {
           day: "numeric",
@@ -375,6 +406,17 @@ export default async function PublicQuotePage({ params, searchParams }: PageProp
                 </tfoot>
               </table>
             </div>
+            {splitSchedule && (
+              <div className="mt-4 p-3.5 rounded-[var(--radius-md)] bg-[var(--color-primary-subtle)]/50 border border-[var(--color-primary)]/30 text-xs space-y-1">
+                <span className="font-bold text-[var(--color-text)] block">
+                  Payment Schedule ({splitSchedule.depositPercent}% / {splitSchedule.balancePercent}% Split)
+                </span>
+                <p className="text-[var(--color-text-secondary)]">
+                  Pay <strong>{formatAmount(splitSchedule.depositAmount, currency)}</strong> ({splitSchedule.depositPercent}%) upfront when you accept, and{" "}
+                  <strong>{formatAmount(splitSchedule.balanceAmount, currency)}</strong> ({splitSchedule.balancePercent}%) when work is finished.
+                </p>
+              </div>
+            )}
             {quote.notes && (
               <div className="mt-4 p-3 rounded-[var(--radius-md)] bg-[var(--color-surface-muted)] border border-[var(--color-border)] text-xs text-[var(--color-text-secondary)]">
                 <span className="font-semibold text-[var(--color-text)] block mb-1">Terms &amp; Notes:</span>
@@ -389,6 +431,7 @@ export default async function PublicQuotePage({ params, searchParams }: PageProp
               quoteToken={quote.quoteToken}
               initialStatus={quote.status}
               billingMode={quote.billingMode}
+              depositPercent={quote.depositPercent}
               businessName={quote.business.name}
               totalFormatted={formattedTotal}
               currency={currency}
@@ -399,10 +442,12 @@ export default async function PublicQuotePage({ params, searchParams }: PageProp
           </div>
         </div>
 
-        {/* Trust & Guarantee note */}
-        <div className="flex items-center justify-center gap-2 text-xs text-[var(--color-text-muted)] text-center">
-          <ShieldCheck className="w-4 h-4 text-[var(--color-primary)]" />
-          <span>Secure quote provided through Settlevo operations system.</span>
+        {/* Settlevo viral growth footer */}
+        <div className="flex items-center justify-center gap-2 text-xs text-[var(--color-text-muted)] text-center py-2">
+          <ShieldCheck className="w-4 h-4 text-[var(--color-primary)] shrink-0" />
+          <Link href="/" className="hover:text-[var(--color-primary)] transition-colors">
+            Sent with <strong className="font-semibold text-[var(--color-text)]">Settlevo</strong> — Create clean quotes &amp; get paid faster →
+          </Link>
         </div>
       </div>
     </div>

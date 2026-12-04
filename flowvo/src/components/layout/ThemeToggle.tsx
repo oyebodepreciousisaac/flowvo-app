@@ -21,7 +21,8 @@ function subscribeTheme(cb: () => void) {
 function getThemeSnapshot(): ThemePreference {
   const attr = document.documentElement.getAttribute("data-theme");
   if (attr === "dark" || attr === "light") return attr;
-  const stored = localStorage.getItem("flowvo-theme");
+  const stored =
+    localStorage.getItem("settlevo-theme") ?? localStorage.getItem("flowvo-theme");
   if (stored === "dark" || stored === "light") return stored;
   return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 }
@@ -35,7 +36,7 @@ export function ThemeToggle() {
 
   function toggle() {
     const next: ThemePreference = theme === "light" ? "dark" : "light";
-    localStorage.setItem("flowvo-theme", next);
+    localStorage.setItem("settlevo-theme", next);
     applyTheme(next);
     window.dispatchEvent(new CustomEvent("settlevo:theme-change"));
   }

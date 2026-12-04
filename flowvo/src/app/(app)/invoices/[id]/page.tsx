@@ -126,6 +126,16 @@ export default async function InvoiceDetailPage({ params }: PageProps) {
               <span className="font-mono text-sm font-bold text-[var(--color-text-secondary)] bg-[var(--color-surface-muted)] px-2.5 py-0.5 rounded border border-[var(--color-border)]">
                 {invoice.invoiceNumber}
               </span>
+              {invoice.paymentPhase === "DEPOSIT" && (
+                <span className="px-2.5 py-0.5 text-[11px] font-bold rounded-full bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200 border border-amber-200 dark:border-amber-800">
+                  Upfront Deposit
+                </span>
+              )}
+              {invoice.paymentPhase === "BALANCE" && (
+                <span className="px-2.5 py-0.5 text-[11px] font-bold rounded-full bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-200 border border-blue-200 dark:border-blue-800">
+                  Final Balance
+                </span>
+              )}
               <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--color-text)]">
                 {invoice.customerName}
               </h1>
@@ -406,7 +416,7 @@ export default async function InvoiceDetailPage({ params }: PageProps) {
               )}
               {invoice.paymentReference && (
                 <div className="flex items-center justify-between gap-2 py-1.5 border-b border-[var(--color-border)] min-w-0">
-                  <span className="shrink-0 text-[var(--color-text-secondary)]">Gateway Reference</span>
+                  <span className="shrink-0 text-[var(--color-text-secondary)]">Payment Reference</span>
                   <span className="font-mono text-[var(--color-text)] text-[11px] truncate max-w-[140px] text-right" title={invoice.paymentReference}>
                     {invoice.paymentReference}
                   </span>

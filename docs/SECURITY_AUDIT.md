@@ -1,7 +1,7 @@
-# Settlevo (Flowvo) — Security Architecture & OWASP Review
+# Settlevo — Security Architecture & OWASP Review
 
 > **Application Root:** `flowvo/`  
-> **Regression Verification:** Verified via `security-remediation.test.ts` (15 tests), `slice-d-security.test.ts` (9 tests), `platform-admin.test.ts` (5 tests), and full suite (`14 files, 95 tests passing`)
+> **Regression Verification:** Verified via `security-remediation.test.ts` (15 tests), `slice-d-security.test.ts` (9 tests), `platform-admin.test.ts` (5 tests), and full suite (`14 files, 98 tests passing`)
 
 ---
 

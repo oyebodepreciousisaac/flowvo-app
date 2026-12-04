@@ -1,8 +1,8 @@
-# Settlevo (Flowvo) — Automated Testing Suite & QA Test Matrix
+# Settlevo — Automated Testing Suite & QA Test Matrix
 
 > **Testing Framework:** Vitest v2.1.9  
-> **Latest Full Verification Run (`cd flowvo && npm test`):** **14 Test Files Passing | 95 of 95 Automated Tests Passing**  
-> **Execution Duration:** ~180.7s (sequential files against live Neon PostgreSQL for integration slices)
+> **Latest Full Verification Run (`cd flowvo && npm test`):** **14 Test Files Passing | 98 of 98 Automated Tests Passing**  
+> **Execution Duration:** ~99.8s (sequential files against live Neon PostgreSQL for integration slices)
 
 ---
 
@@ -21,7 +21,7 @@
 | `security-remediation.test.ts` | Security Remediation | 15 | **PASS** | Webhook signatures, return-payment server verification, AES key guard, receipt auth |
 | `slice-a-payments.test.ts` | Payment Rails | 15 | **PASS** | Paystack subaccounts, Stripe checkout, payment idempotency, FX & formatting |
 | `slice-d-security.test.ts` | Cryptography & Passwords | 9 | **PASS** | AES-256-GCM encryption/decryption, token entropy, password rules |
-| `phase2-workflows.test.ts` | Generalization & Workflows | 8 | **PASS** | Quote pricing math, category presets, manual leads, draft edits, `ON_ACCEPT` vs `ON_COMPLETE`, direct invoice |
+| `phase2-workflows.test.ts` | Generalization & Workflows | 11 | **PASS** | Quote pricing & split math, category presets, manual leads, draft edits, `ON_ACCEPT`/`ON_COMPLETE`/`SPLIT` (80/20), direct invoice |
 | `slice3.test.ts` | Quotation State Machine | 8 | **PASS** | Quote creation, accept/decline transitions, follow-up cron query |
 | `pwa.test.ts` | Progressive Web App | 6 | **PASS** | Manifest validity, icon assets, service worker, offline fallback, WebAPK public paths |
 | `slice7.test.ts` | Operational Hardening | 6 | **PASS** | `/api/health`, password change flow, dashboard action priority ordering |
@@ -32,7 +32,7 @@
 | `slice5.test.ts` | Invoice Lifecycle & Crons | 4 | **PASS** | Overdue invoice cron runner, Resend bounce webhook |
 | `platform-admin.test.ts` | Platform Owner Allowlist | 5 | **PASS** | Fail-closed `PLATFORM_ADMIN_EMAILS` parsing & constant-time matching |
 | `live-status.test.ts` | Live Sync API | 1 | **PASS** | Workspace badge counts & fingerprint computation |
-| **TOTAL** | **14 Test Files** | **95** | **PASS** | **95 / 95 Passed (0 skipped, 0 failed)** |
+| **TOTAL** | **14 Test Files** | **98** | **PASS** | **98 / 98 Passed (0 skipped, 0 failed)** |
 
 ---
 
@@ -40,7 +40,7 @@
 
 ```bash
 cd flowvo
-npm test          # Full Vitest suite (14 files, 95 tests)
+npm test          # Full Vitest suite (14 files, 98 tests)
 npm run build     # Next.js TypeScript + production bundle verification
 npm run lint      # ESLint static checks
 ```

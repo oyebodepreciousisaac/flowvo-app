@@ -23,6 +23,7 @@ import { SUPPORTED_COUNTRIES, SUPPORTED_CURRENCIES, formatAmount } from "@/lib/c
 import { cleanNotesText } from "@/lib/bank-details";
 import {
   BUSINESS_CATEGORY_CONFIGS,
+  normalizeBillingMode,
   parseServicePresets,
   type BusinessCategory,
   type BillingMode,
@@ -61,6 +62,7 @@ interface BusinessProfileFormProps {
     businessCategory?: string;
     workLabel?: string;
     defaultBillingMode?: string;
+    defaultDepositPercent?: number | null;
     servicePresets?: string | null;
   };
 }
@@ -113,7 +115,14 @@ export function BusinessProfileForm({ initialBusiness, appOrigin = "" }: Busines
   );
   const [workLabel, setWorkLabel] = useState(initialBusiness.workLabel || "Orders & Jobs");
   const [defaultBillingMode, setDefaultBillingMode] = useState<BillingMode>(
-    initialBusiness.defaultBillingMode === "ON_ACCEPT" ? "ON_ACCEPT" : "ON_COMPLETE"
+    normalizeBillingMode(initialBusiness.defaultBillingMode)
+  );
+  const [defaultDepositPercentStr, setDefaultDepositPercentStr] = useState<string>(
+    initialBusiness.defaultDepositPercent &&
+      initialBusiness.defaultDepositPercent >= 1 &&
+      initialBusiness.defaultDepositPercent <= 99
+      ? String(initialBusiness.defaultDepositPercent)
+      : ""
   );
 
   // Catalog Presets State
@@ -528,6 +537,10 @@ export function BusinessProfileForm({ initialBusiness, appOrigin = "" }: Busines
         businessCategory,
         workLabel: workLabel.trim() || "Orders & Jobs",
         defaultBillingMode,
+        defaultDepositPercent:
+          defaultBillingMode === "SPLIT" && defaultDepositPercentStr.trim()
+            ? parseInt(defaultDepositPercentStr.trim(), 10)
+            : null,
         servicePresets: serializedPresets,
       };
 
@@ -659,18 +672,36 @@ export function BusinessProfileForm({ initialBusiness, appOrigin = "" }: Busines
 
               <div>
                 <label className="block text-xs font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider mb-1">
-                  Default Quote Billing Mode
+                  Default Payment Timing
                 </label>
                 <select
                   value={defaultBillingMode}
                   onChange={(e) => setDefaultBillingMode(e.target.value as BillingMode)}
                   className="w-full h-10 px-3 text-xs font-semibold rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text)]"
                 >
-                  <option value="ON_ACCEPT">Bill immediately when customer accepts (Custom Orders)</option>
-                  <option value="ON_COMPLETE">Invoice after work is marked complete (Services)</option>
+                  <option value="ON_ACCEPT">Full payment upfront (when accepted)</option>
+                  <option value="SPLIT">Deposit + Final Balance (you pick the %)</option>
+                  <option value="ON_COMPLETE">Pay after work is finished</option>
                 </select>
+                {defaultBillingMode === "SPLIT" && (
+                  <div className="mt-2 flex items-center gap-2">
+                    <span className="text-[11px] text-[var(--color-text-secondary)]">
+                      Default deposit %:
+                    </span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={99}
+                      placeholder="e.g. 70"
+                      value={defaultDepositPercentStr}
+                      onChange={(e) => setDefaultDepositPercentStr(e.target.value)}
+                      className="w-20 h-8 px-2 text-xs font-mono font-bold rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text)]"
+                    />
+                    <span className="text-[11px] text-[var(--color-text-muted)]">% upfront</span>
+                  </div>
+                )}
                 <p className="text-[11px] text-[var(--color-text-muted)] mt-1">
-                  Can still be changed per quote when quoting a customer.
+                  You can always adjust this on each individual quote.
                 </p>
               </div>
             </div>
@@ -1185,26 +1216,26 @@ export function BusinessProfileForm({ initialBusiness, appOrigin = "" }: Busines
                 <div className="space-y-3 pt-2 border-t border-[var(--color-border)]">
                   <div>
                     <label className="block text-[11px] font-semibold text-[var(--color-text-secondary)] uppercase mb-1">
-                      Preferred Gateway
+                      Online Payment Method
                     </label>
                     <select
                       value={paymentGateway === "MANUAL" ? "PAYSTACK" : paymentGateway}
                       onChange={(e) => setPaymentGateway(e.target.value)}
                       className="w-full h-10 px-3 text-xs font-semibold rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text)]"
                     >
-                      <option value="PAYSTACK">Paystack (NGN, GHS, ZAR, KES, USD)</option>
-                      <option value="STRIPE">Stripe (GBP, USD, EUR)</option>
+                      <option value="PAYSTACK">Paystack (Cards, Bank App &amp; USSD)</option>
+                      <option value="STRIPE">Stripe (International USD / GBP / EUR Cards)</option>
                     </select>
                   </div>
 
-                  {/* Developer BYOK tucked safely inside Advanced toggle */}
+                  {/* Optional custom keys tucked cleanly inside Advanced toggle */}
                   <div>
                     <button
                       type="button"
                       onClick={() => setShowAdvancedKeys((v) => !v)}
                       className="text-[11px] font-semibold text-[var(--color-text-muted)] hover:text-[var(--color-text)] underline cursor-pointer"
                     >
-                      {showAdvancedKeys ? "Hide advanced custom API keys (BYOK)" : "Advanced: Bring your own Paystack / Stripe keys"}
+                      {showAdvancedKeys ? "Hide custom payment keys" : "Advanced: Connect your own Paystack or Stripe account"}
                     </button>
 
                     {showAdvancedKeys && (

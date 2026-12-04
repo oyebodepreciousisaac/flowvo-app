@@ -352,7 +352,7 @@ export function JobsView({
 
             <div className="p-5 space-y-2.5">
               <p className="text-xs text-[var(--color-text-secondary)] mb-3">
-                Select a stage to view jobs or inspect scheduled pipelines.
+                Choose a stage to see what work is lined up or finished.
               </p>
 
               {jobCategories.map((cat) => {

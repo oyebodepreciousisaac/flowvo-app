@@ -62,3 +62,31 @@ export function computeQuoteTotals(input: QuotePricingInput): ComputedQuotePrici
   };
 }
 
+export interface DepositSplitBreakdown {
+  depositPercent: number;
+  balancePercent: number;
+  depositAmount: number;
+  balanceAmount: number;
+}
+
+/**
+ * Deterministic deposit + balance split in smallest currency units.
+ * Guarantees depositAmount + balanceAmount === totalSmallestUnit with zero rounding drift.
+ */
+export function computeDepositSplit(
+  totalSmallestUnit: number,
+  depositPercent: number
+): DepositSplitBreakdown {
+  const safeTotal = Math.max(0, Math.round(Number(totalSmallestUnit) || 0));
+  const clampedPct = Math.min(99, Math.max(1, Math.round(Number(depositPercent) || 50)));
+  const depositAmount = Math.round((safeTotal * clampedPct) / 100);
+  const balanceAmount = Math.max(0, safeTotal - depositAmount);
+
+  return {
+    depositPercent: clampedPct,
+    balancePercent: 100 - clampedPct,
+    depositAmount,
+    balanceAmount,
+  };
+}
+

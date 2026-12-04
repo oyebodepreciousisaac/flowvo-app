@@ -1,4 +1,4 @@
-# Settlevo (Flowvo) — Production Deployment & Operations Guide
+# Settlevo — Production Deployment & Operations Guide
 
 > **Recommended Stack:** Vercel (Root Directory: `flowvo`) + Neon Serverless PostgreSQL + Resend (Email) + Paystack & Stripe  
 

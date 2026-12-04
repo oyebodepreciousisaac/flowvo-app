@@ -11,6 +11,7 @@ import {
   Receipt,
   Settings,
   ShieldCheck,
+  HelpCircle,
   LogOut,
   Smartphone,
 } from "lucide-react";
@@ -20,6 +21,7 @@ import { ThemeToggle } from "@/components/layout/ThemeToggle";
 import { NotificationBell } from "@/components/layout/NotificationBell";
 import { SettlevoLogo } from "@/components/brand/SettlevoLogo";
 import { MobileInstallPrompt } from "@/components/pwa/MobileInstallPrompt";
+import { FirstTimeTutorialModal } from "@/components/onboarding/FirstTimeTutorialModal";
 import { isPwaInstalled, triggerNativeInstall } from "@/lib/pwa";
 
 interface AppShellProps {
@@ -139,10 +141,19 @@ export function AppShell({ children, user, isPlatformAdmin = false }: AppShellPr
                   <span>Install App</span>
                 </div>
                 <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-white dark:bg-neutral-800 text-[var(--color-primary)] group-hover:bg-white/20 group-hover:text-white">
-                  PWA
+                  App
                 </span>
               </button>
             )}
+
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new CustomEvent("settlevo:open-tutorial"))}
+              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-[var(--radius-md)] text-xs font-medium text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-muted)] hover:text-[var(--color-text)] transition-colors cursor-pointer"
+            >
+              <HelpCircle className="w-4 h-4 shrink-0 text-[var(--color-text-muted)]" />
+              <span>Quick App Guide</span>
+            </button>
 
             {/* User profile & logout */}
             <div className="border-t border-[var(--color-border)] pt-3 flex flex-col gap-2">
@@ -203,6 +214,15 @@ export function AppShell({ children, user, isPlatformAdmin = false }: AppShellPr
                 </button>
               )}
               <NotificationBell />
+              <button
+                type="button"
+                onClick={() => window.dispatchEvent(new CustomEvent("settlevo:open-tutorial"))}
+                className="p-2 rounded-full text-[var(--color-text-secondary)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-muted)] transition-colors cursor-pointer"
+                title="Quick App Guide"
+                aria-label="Quick App Guide"
+              >
+                <HelpCircle className="w-4 h-4" />
+              </button>
               <ThemeToggle />
               {isPlatformAdmin && (
                 <Link
@@ -237,7 +257,7 @@ export function AppShell({ children, user, isPlatformAdmin = false }: AppShellPr
           <header className="hidden md:flex items-center justify-between px-8 py-3 bg-[var(--color-surface)] border-b border-[var(--color-border)] sticky top-0 z-10 shadow-sm">
             <div className="flex items-center gap-2.5">
               <span className="text-xs font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
-                Workspace
+                Business
               </span>
               <span className="text-xs text-[var(--color-border-strong)]">/</span>
               <span className="text-xs font-semibold text-[var(--color-text)]">
@@ -246,6 +266,15 @@ export function AppShell({ children, user, isPlatformAdmin = false }: AppShellPr
             </div>
             <div className="flex items-center gap-3">
               <NotificationBell />
+              <button
+                type="button"
+                onClick={() => window.dispatchEvent(new CustomEvent("settlevo:open-tutorial"))}
+                className="p-2 rounded-full text-[var(--color-text-secondary)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-muted)] transition-colors cursor-pointer"
+                title="Quick App Guide"
+                aria-label="Quick App Guide"
+              >
+                <HelpCircle className="w-4 h-4" />
+              </button>
               <ThemeToggle />
               <LiveStatusBadge />
             </div>
@@ -306,8 +335,9 @@ export function AppShell({ children, user, isPlatformAdmin = false }: AppShellPr
           </nav>
         </div>
 
-        {/* PWA Mobile Installation Trigger (No QR Code Modals) */}
+        {/* Mobile App Install Prompt & First-Time Guided Tour */}
         <MobileInstallPrompt />
+        <FirstTimeTutorialModal />
       </div>
     </LiveSyncProvider>
   );

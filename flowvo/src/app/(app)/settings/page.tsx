@@ -33,7 +33,7 @@ export default async function SettingsPage() {
       <div>
         <h1 className="text-2xl font-bold tracking-tight text-[var(--color-text)]">Settings</h1>
         <p className="mt-1 text-sm text-[var(--color-text-secondary)]">
-          Tap any section below to configure your workspace, service catalog, payments, and alerts.
+          Tap any section below to set up your business details, saved price list, payments, and reminders.
         </p>
       </div>
 
@@ -68,6 +68,7 @@ export default async function SettingsPage() {
             businessCategory: business.businessCategory,
             workLabel: business.workLabel,
             defaultBillingMode: business.defaultBillingMode,
+            defaultDepositPercent: business.defaultDepositPercent,
             servicePresets: business.servicePresets,
           }}
         />

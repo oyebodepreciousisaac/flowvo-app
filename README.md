@@ -1,4 +1,4 @@
-# Settlevo (Flowvo)
+# Settlevo
 
 > **Order-to-Payment Operating System for solo entrepreneurs and small custom-order & service businesses.**  
 > Built with Next.js 16 (App Router), React 19, TypeScript, Prisma ORM, PostgreSQL (Neon), Tailwind CSS, Paystack, Stripe, and Resend.
@@ -41,7 +41,7 @@ Request Capture (Public Link or Manual Entry)
 | **Database & ORM** | PostgreSQL (Neon Serverless) & Prisma ORM 5 |
 | **Payments** | Paystack & Stripe |
 | **Email** | Resend (`nodemailer` fallback in simulation/SMTP) |
-| **Testing** | Vitest (`14 test files, 95 passing tests`) |
+| **Testing** | Vitest (`14 test files, 98 passing tests`) |
 
 ---
 
@@ -64,7 +64,7 @@ Open `http://localhost:3000`.
 
 ```bash
 cd flowvo
-npm test        # Run all 14 Vitest suites (95 tests)
+npm test        # Run all 14 Vitest suites (98 tests)
 npm run build   # TypeScript + production Next.js build
 npm run lint    # ESLint checks
 ```

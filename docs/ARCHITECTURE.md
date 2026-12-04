@@ -1,4 +1,4 @@
-# Settlevo (Flowvo) — System Architecture & Technical Specification
+# Settlevo — System Architecture & Technical Specification
 
 > **Classification:** Production Architecture & Engineering Specification  
 > **Application Root:** `flowvo/` (`Next.js 16` App Router + `React 19` + `TypeScript` + `Prisma 5`)  

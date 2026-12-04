@@ -5,7 +5,7 @@ const envSchema = z.object({
   NEXTAUTH_SECRET: z.string().min(16, "NEXTAUTH_SECRET must be at least 16 characters"),
   NEXTAUTH_URL: z.string().url().default("http://localhost:3000"),
   RESEND_API_KEY: z.string().default("re_dev_placeholder"),
-  EMAIL_FROM_DOMAIN: z.string().default("mail.flowvo.app"),
+  EMAIL_FROM_DOMAIN: z.string().default("mail.settlevo.app"),
   CRON_SECRET: z.string().default("dev-cron-secret"),
   STAGING_EMAIL_OVERRIDE: z.string().email().optional().or(z.literal("")),
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),

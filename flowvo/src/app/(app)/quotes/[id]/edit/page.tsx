@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getCurrentSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { parseServicePresets, type BillingMode } from "@/lib/business-presets";
+import { normalizeBillingMode, parseServicePresets, type BillingMode } from "@/lib/business-presets";
 import { QuoteEditor } from "../../new/QuoteEditor";
 import { ArrowLeft } from "lucide-react";
 
@@ -55,8 +55,7 @@ export default async function EditQuotePage({ params }: PageProps) {
   }
 
   const presets = parseServicePresets(quote.business.servicePresets, quote.business.businessCategory);
-  const billingMode: BillingMode =
-    quote.billingMode === "ON_ACCEPT" ? "ON_ACCEPT" : "ON_COMPLETE";
+  const billingMode: BillingMode = normalizeBillingMode(quote.billingMode);
 
   return (
     <div className="space-y-6 max-w-[var(--container-narrow)]">
@@ -90,6 +89,7 @@ export default async function EditQuotePage({ params }: PageProps) {
         currency={quote.currency || quote.business.currency}
         presets={presets}
         defaultBillingMode={billingMode}
+        defaultDepositPercent={quote.depositPercent}
         initialQuote={{
           id: quote.id,
           currency: quote.currency || quote.business.currency,
@@ -99,6 +99,7 @@ export default async function EditQuotePage({ params }: PageProps) {
           deliveryFeePence: quote.deliveryFeePence,
           notes: quote.notes,
           billingMode,
+          depositPercent: quote.depositPercent,
         }}
       />
     </div>

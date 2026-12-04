@@ -21,7 +21,8 @@ const updateQuoteSchema = z.object({
   taxRateBps: z.number().int().min(0).max(10000).optional().default(0),
   deliveryFeePence: z.number().int().min(0).optional().default(0),
   notes: z.string().trim().max(1500).optional().nullable(),
-  billingMode: z.enum(["ON_ACCEPT", "ON_COMPLETE"]).optional(),
+  billingMode: z.enum(["ON_ACCEPT", "ON_COMPLETE", "SPLIT"]).optional(),
+  depositPercent: z.number().int().min(1, "Deposit percentage must be between 1% and 99%").max(99, "Deposit percentage must be between 1% and 99%").optional().nullable(),
 });
 
 export async function PATCH(
@@ -77,7 +78,28 @@ export async function PATCH(
     deliveryFeePence,
     notes,
     billingMode,
+    depositPercent: inputDepositPercent,
   } = parsed.data;
+
+  const nextBillingMode = billingMode || existing.billingMode;
+  let nextDepositPercent = nextBillingMode === "ON_ACCEPT" ? 100 : 0;
+  if (nextBillingMode === "SPLIT") {
+    const candidatePct =
+      inputDepositPercent ??
+      (existing.billingMode === "SPLIT" ? existing.depositPercent : null);
+    if (
+      typeof candidatePct !== "number" ||
+      !Number.isInteger(candidatePct) ||
+      candidatePct < 1 ||
+      candidatePct > 99
+    ) {
+      return NextResponse.json(
+        { error: "Please set a deposit percentage between 1% and 99% for split payments." },
+        { status: 422 }
+      );
+    }
+    nextDepositPercent = candidatePct;
+  }
 
   const quoteCurrency = (inputCurrency || existing.currency || "NGN").toUpperCase();
   const pricing = computeQuoteTotals({
@@ -99,7 +121,8 @@ export async function PATCH(
       deliveryFeePence: pricing.deliveryFeePence,
       total: pricing.total,
       notes: notes !== undefined ? notes : existing.notes,
-      billingMode: billingMode || existing.billingMode,
+      billingMode: nextBillingMode,
+      depositPercent: nextDepositPercent,
     },
   });
 

@@ -23,7 +23,8 @@ const createQuoteSchema = z.object({
   taxRateBps: z.number().int().min(0).max(10000).optional().default(0),
   deliveryFeePence: z.number().int().min(0).optional().default(0),
   notes: z.string().trim().max(1500).optional().nullable(),
-  billingMode: z.enum(["ON_ACCEPT", "ON_COMPLETE"]).optional(),
+  billingMode: z.enum(["ON_ACCEPT", "ON_COMPLETE", "SPLIT"]).optional(),
+  depositPercent: z.number().int().min(1, "Deposit percentage must be between 1% and 99%").max(99, "Deposit percentage must be between 1% and 99%").optional().nullable(),
 });
 
 export async function POST(request: NextRequest) {
@@ -60,6 +61,7 @@ export async function POST(request: NextRequest) {
     deliveryFeePence,
     notes,
     billingMode: inputBillingMode,
+    depositPercent: inputDepositPercent,
   } = result.data;
 
   // Validate lead belongs to user's business
@@ -72,7 +74,7 @@ export async function POST(request: NextRequest) {
     }),
     prisma.business.findUnique({
       where: { id: session.user.businessId },
-      select: { currency: true, defaultBillingMode: true },
+      select: { currency: true, defaultBillingMode: true, defaultDepositPercent: true },
     }),
   ]);
 
@@ -82,6 +84,25 @@ export async function POST(request: NextRequest) {
 
   const quoteCurrency = (inputCurrency || business?.currency || "NGN").toUpperCase();
   const billingMode = inputBillingMode || business?.defaultBillingMode || "ON_COMPLETE";
+
+  let resolvedDepositPercent = billingMode === "ON_ACCEPT" ? 100 : 0;
+  if (billingMode === "SPLIT") {
+    const candidatePct =
+      inputDepositPercent ??
+      (business?.defaultBillingMode === "SPLIT" ? business.defaultDepositPercent : null);
+    if (
+      typeof candidatePct !== "number" ||
+      !Number.isInteger(candidatePct) ||
+      candidatePct < 1 ||
+      candidatePct > 99
+    ) {
+      return NextResponse.json(
+        { error: "Please set a deposit percentage between 1% and 99% for split payments." },
+        { status: 422 }
+      );
+    }
+    resolvedDepositPercent = candidatePct;
+  }
 
   const pricing = computeQuoteTotals({
     lineItems,
@@ -109,6 +130,7 @@ export async function POST(request: NextRequest) {
       total: pricing.total,
       notes: notes || null,
       billingMode,
+      depositPercent: resolvedDepositPercent,
       status: "DRAFT",
     },
   });

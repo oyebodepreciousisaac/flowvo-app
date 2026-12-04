@@ -418,7 +418,7 @@ export function InvoiceDetailActions({
                     ) : (
                       <Copy className="w-3.5 h-3.5 text-[var(--color-text-muted)]" />
                     )}
-                    <span>{copiedLink ? "Payment link copied!" : "Copy gateway link"}</span>
+                    <span>{copiedLink ? "Payment link copied!" : "Copy payment link"}</span>
                   </button>
                   <a
                     href={paymentLinkUrl}
@@ -428,7 +428,7 @@ export function InvoiceDetailActions({
                     className="w-full flex items-center gap-2 px-3.5 py-2.5 text-left text-[var(--color-primary)] hover:bg-[var(--color-surface-muted)]"
                   >
                     <ExternalLink className="w-3.5 h-3.5" />
-                    <span>Open gateway portal</span>
+                    <span>Open payment page</span>
                   </a>
                 </>
               )}

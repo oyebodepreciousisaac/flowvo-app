@@ -5,6 +5,7 @@ import { formatAmount } from "@/lib/currency";
 import { getNextInvoiceNumber } from "@/lib/invoice";
 import { generateInvoicePaymentLink } from "@/lib/invoice-payment";
 import { parseBusinessBankDetails } from "@/lib/bank-details";
+import { computeDepositSplit } from "@/lib/quote-pricing";
 
 export async function POST(
   request: NextRequest,
@@ -21,8 +22,7 @@ export async function POST(
       business: true,
       jobs: true,
       invoices: {
-        orderBy: { createdAt: "desc" },
-        take: 1,
+        orderBy: { createdAt: "asc" },
       },
     },
   });
@@ -43,8 +43,7 @@ export async function POST(
         business: true,
         jobs: true,
         invoices: {
-          orderBy: { createdAt: "desc" },
-          take: 1,
+          orderBy: { createdAt: "asc" },
         },
       },
     });
@@ -80,9 +79,12 @@ export async function POST(
     };
   }
 
-  // If already accepted, return existing job/invoice and payment link info (if upfront billing or invoice exists)
+  // If already accepted, return existing job/invoice and payment link info (if upfront or split deposit)
   if (quote.status === "ACCEPTED") {
-    const invoice = quote.invoices[0] || null;
+    const invoice =
+      quote.invoices.find((inv) => inv.paymentPhase === "DEPOSIT" || inv.paymentPhase === "FULL") ||
+      quote.invoices[0] ||
+      null;
     if (invoice && !invoice.paymentLinkUrl) {
       const linkRes = await generateInvoicePaymentLink({
         invoice,
@@ -103,16 +105,18 @@ export async function POST(
       quote,
       invoice,
       billingMode: quote.billingMode || "ON_COMPLETE",
+      depositPercent: quote.depositPercent,
       payment: invoice
         ? {
             invoiceId: invoice.id,
             invoiceNumber: invoice.invoiceNumber,
             invoiceStatus: invoice.status || "SENT",
+            paymentPhase: invoice.paymentPhase || "FULL",
             paymentLinkUrl: invoice.paymentLinkUrl || null,
             paymentReference: invoice.paymentReference || null,
-            total: quote.total,
+            total: invoice.total,
             currency: quoteCurrency,
-            totalFormatted: formatAmount(quote.total, quoteCurrency),
+            totalFormatted: formatAmount(invoice.total, quoteCurrency),
             ...bank,
           }
         : null,
@@ -168,13 +172,36 @@ export async function POST(
     });
   }
 
-  // Only create an invoice immediately when the quote uses ON_ACCEPT billing.
-  // For ON_COMPLETE quotes, the invoice is auto-drafted when the job/order is completed.
+  // Create an immediate invoice when billingMode is ON_ACCEPT (100%) or SPLIT (custom deposit %).
+  // For ON_COMPLETE quotes, the invoice is auto-drafted when work is finished.
   const billingMode = quote.billingMode || "ON_COMPLETE";
-  let invoice = quote.invoices[0] || null;
-  if (billingMode === "ON_ACCEPT" && !invoice) {
+  let invoice =
+    quote.invoices.find((inv) => inv.paymentPhase === "DEPOSIT" || inv.paymentPhase === "FULL") ||
+    null;
+
+  if ((billingMode === "ON_ACCEPT" || billingMode === "SPLIT") && !invoice) {
     const invoiceNumber = await getNextInvoiceNumber(quote.businessId);
     const dueDate = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000); // 30 days
+    const isSplit = billingMode === "SPLIT";
+    const split = isSplit ? computeDepositSplit(quote.total, quote.depositPercent || 50) : null;
+
+    const invoiceTotal = split ? split.depositAmount : quote.total;
+    const invoiceLineItems = split
+      ? JSON.stringify([
+          {
+            id: "deposit-1",
+            description: `Upfront Deposit (${split.depositPercent}% of ${formatAmount(quote.total, quoteCurrency)}) — ${quote.lead.serviceType}`,
+            quantity: 1,
+            unitPricePence: split.depositAmount,
+            lineTotalPence: split.depositAmount,
+          },
+        ])
+      : quote.lineItems;
+
+    const splitNote = split
+      ? `Split payment schedule: ${split.depositPercent}% upfront deposit (${formatAmount(split.depositAmount, quoteCurrency)}), remaining ${split.balancePercent}% balance (${formatAmount(split.balanceAmount, quoteCurrency)}) due when work is finished.`
+      : null;
+    const combinedNotes = [splitNote, quote.notes].filter(Boolean).join("\n\n") || null;
 
     invoice = await prisma.invoice.create({
       data: {
@@ -185,15 +212,16 @@ export async function POST(
         customerName: quote.lead.customerName,
         customerEmail: quote.lead.email,
         invoiceNumber,
-        lineItems: quote.lineItems,
-        subtotal: quote.subtotal,
-        discountPence: quote.discountPence || 0,
-        taxRateBps: quote.taxRateBps || 0,
-        taxPence: quote.taxPence || 0,
-        deliveryFeePence: quote.deliveryFeePence || 0,
-        total: quote.total,
+        lineItems: invoiceLineItems,
+        subtotal: split ? split.depositAmount : quote.subtotal,
+        discountPence: split ? 0 : quote.discountPence || 0,
+        taxRateBps: split ? 0 : quote.taxRateBps || 0,
+        taxPence: split ? 0 : quote.taxPence || 0,
+        deliveryFeePence: split ? 0 : quote.deliveryFeePence || 0,
+        total: invoiceTotal,
         currency: quoteCurrency,
-        notes: quote.notes || null,
+        paymentPhase: isSplit ? "DEPOSIT" : "FULL",
+        notes: combinedNotes,
         status: "SENT",
         dueDate,
       },
@@ -211,7 +239,9 @@ export async function POST(
         entityId: invoice.id,
         eventType: "invoice.drafted",
         status: "SUCCESS",
-        detail: `Invoice ${invoiceNumber} automatically created for accepted quote (${formatAmount(quote.total, quoteCurrency)})`,
+        detail: split
+          ? `Deposit invoice ${invoiceNumber} (${split.depositPercent}%) created on quote acceptance (${formatAmount(invoiceTotal, quoteCurrency)})`
+          : `Invoice ${invoiceNumber} automatically created for accepted quote (${formatAmount(invoiceTotal, quoteCurrency)})`,
       },
     });
   }
@@ -252,16 +282,18 @@ export async function POST(
     job,
     invoice,
     billingMode,
+    depositPercent: quote.depositPercent,
     payment: invoice
       ? {
           invoiceId: invoice.id,
           invoiceNumber: invoice.invoiceNumber,
           invoiceStatus: invoice.status,
+          paymentPhase: invoice.paymentPhase || "FULL",
           paymentLinkUrl: invoice.paymentLinkUrl || null,
           paymentReference: invoice.paymentReference || null,
-          total: quote.total,
+          total: invoice.total,
           currency: quoteCurrency,
-          totalFormatted: formatAmount(quote.total, quoteCurrency),
+          totalFormatted: formatAmount(invoice.total, quoteCurrency),
           ...bank,
         }
       : null,

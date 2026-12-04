@@ -54,7 +54,7 @@ export async function POST(
       const paystackKey = getEffectivePaystackSecretKey(decryptField(invoice.business.paystackSecretKey));
       if (paystackKey) {
         try {
-          const ref = paymentReference || `FLOWVO_${invoice.id}_${Date.now()}`;
+          const ref = paymentReference || `SETTLEVO_${invoice.id}_${Date.now()}`;
           const subaccountCode = invoice.business.paystackSubaccountCode || undefined;
           const initRes = await initializePaystackTransaction({
             secretKey: paystackKey,

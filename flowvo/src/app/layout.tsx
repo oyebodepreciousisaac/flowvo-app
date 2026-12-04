@@ -41,7 +41,7 @@ export const viewport: Viewport = {
 const themeScript = `
 (function() {
   try {
-    var stored = localStorage.getItem('flowvo-theme');
+    var stored = localStorage.getItem('settlevo-theme') || localStorage.getItem('flowvo-theme');
     var prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
     var theme = stored === 'dark' || stored === 'light' ? stored : (prefersDark ? 'dark' : 'light');
     document.documentElement.setAttribute('data-theme', theme);
@@ -74,7 +74,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body>
         {/* Theme & install prompt bootstrapper (afterInteractive avoids React 19 JSX <script> errors on fallback renders) */}
         <Script
-          id="flowvo-theme-anti-flash"
+          id="settlevo-theme-anti-flash"
           strategy="afterInteractive"
           dangerouslySetInnerHTML={{ __html: themeScript }}
         />

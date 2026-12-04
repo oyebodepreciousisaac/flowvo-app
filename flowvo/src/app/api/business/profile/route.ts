@@ -37,7 +37,8 @@ const profileSchema = z.object({
   bankAccountName: z.string().max(100).optional().nullable(),
   businessCategory: z.enum(["GENERAL", "CUSTOM_ORDERS", "FREELANCE", "TRADES"]).optional(),
   workLabel: z.string().trim().min(2).max(40).optional(),
-  defaultBillingMode: z.enum(["ON_ACCEPT", "ON_COMPLETE"]).optional(),
+  defaultBillingMode: z.enum(["ON_ACCEPT", "ON_COMPLETE", "SPLIT"]).optional(),
+  defaultDepositPercent: z.coerce.number().int().min(1, "Deposit % must be at least 1%").max(99, "Deposit % must be under 100%").optional().nullable(),
   servicePresets: z
     .array(
       z.object({
@@ -162,6 +163,10 @@ export async function PATCH(request: NextRequest) {
       businessCategory: result.data.businessCategory ?? currentBusiness?.businessCategory ?? "GENERAL",
       workLabel: result.data.workLabel ?? currentBusiness?.workLabel ?? "Orders & Jobs",
       defaultBillingMode: result.data.defaultBillingMode ?? currentBusiness?.defaultBillingMode ?? "ON_COMPLETE",
+      defaultDepositPercent:
+        result.data.defaultDepositPercent !== undefined
+          ? result.data.defaultDepositPercent
+          : currentBusiness?.defaultDepositPercent ?? null,
       servicePresets:
         result.data.servicePresets !== undefined
           ? JSON.stringify(result.data.servicePresets)

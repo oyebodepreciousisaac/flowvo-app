@@ -276,7 +276,7 @@ export async function generateInvoicePaymentLink({
     const paystackKey = getEffectivePaystackSecretKey(customPaystackKey);
     if (paystackKey) {
       try {
-        const ref = paymentReference || `FLOWVO_${invoice.id}_${Date.now()}`;
+        const ref = paymentReference || `SETTLEVO_${invoice.id}_${Date.now()}`;
         const subaccountCode = business.paystackSubaccountCode || undefined;
         const initRes = await initializePaystackTransaction({
           secretKey: paystackKey,

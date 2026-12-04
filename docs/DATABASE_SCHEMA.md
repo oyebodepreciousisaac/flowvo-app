@@ -1,4 +1,4 @@
-# Settlevo (Flowvo) — Database Schema & Data Dictionary
+# Settlevo — Database Schema & Data Dictionary
 
 > **ORM:** Prisma v5 (`flowvo/prisma/schema.prisma`)  
 > **Database Engine:** PostgreSQL (Neon Serverless with `url` pooled + `directUrl`)  
@@ -70,7 +70,8 @@ Top-level multi-tenant workspace for a custom-order maker, freelancer, tradesper
 | `reviewReminderDelayDays` | Int | `@default(4)` | Days before post-payment review reminder |
 | `businessCategory` | String | `@default("GENERAL")` | `"GENERAL"` \| `"CUSTOM_ORDERS"` \| `"FREELANCE"` \| `"TRADES"` |
 | `workLabel` | String | `@default("Orders & Jobs")` | Customizable nav/work label (`"Orders"`, `"Projects"`, `"Jobs"`) |
-| `defaultBillingMode` | String | `@default("ON_COMPLETE")` | `"ON_ACCEPT"` \| `"ON_COMPLETE"` |
+| `defaultBillingMode` | String | `@default("ON_COMPLETE")` | `"ON_ACCEPT"` \| `"ON_COMPLETE"` \| `"SPLIT"` |
+| `defaultDepositPercent` | Int? | | Optional default upfront deposit % (`1`–`99`) when `"SPLIT"` is selected |
 | `servicePresets` | String? | | JSON array of reusable `{ id, label, description, unitPricePence }` presets |
 | `createdAt` / `updatedAt` | DateTime | `@default(now())` / `@updatedAt` | Timestamps |
 
@@ -87,7 +88,7 @@ Customer enquiries from `/enquiry/[businessSlug]` or logged manually via `POST /
 ### 2.4 `Quote`
 Itemized proposals with tokenized public acceptance portals (`/q/[quoteToken]`).
 
-- Fields: `id`, `leadId`, `businessId`, `quoteToken` (`@unique`), `lineItems` (JSON stringified array), `subtotal` (minor currency units), `discountPence` (`@default(0)`), `taxRateBps` (`@default(0)`, basis points e.g. `750` = `7.5%`), `taxPence` (`@default(0)`), `deliveryFeePence` (`@default(0)`), `total` (minor currency units), `currency` (`@default("GBP")`), `notes?`, `billingMode` (`@default("ON_COMPLETE")`), `status` (`DRAFT` | `SENT` | `ACCEPTED` | `DECLINED`), `sentAt?`, `followUpSentAt?`, `acceptedAt?`, `declinedAt?`.
+- Fields: `id`, `leadId`, `businessId`, `quoteToken` (`@unique`), `lineItems` (JSON stringified array), `subtotal` (minor currency units), `discountPence` (`@default(0)`), `taxRateBps` (`@default(0)`, basis points e.g. `750` = `7.5%`), `taxPence` (`@default(0)`), `deliveryFeePence` (`@default(0)`), `total` (minor currency units), `currency` (`@default("GBP")`), `notes?`, `billingMode` (`@default("ON_COMPLETE")`: `"ON_ACCEPT"` \| `"ON_COMPLETE"` \| `"SPLIT"`), `depositPercent` (`@default(100)`), `status` (`DRAFT` | `SENT` | `ACCEPTED` | `DECLINED`), `sentAt?`, `followUpSentAt?`, `acceptedAt?`, `declinedAt?`.
 
 ### 2.5 `Job`
 Active order/project/job created when a quote is accepted.
@@ -95,9 +96,9 @@ Active order/project/job created when a quote is accepted.
 - Fields: `id`, `quoteId?`, `leadId?`, `businessId`, `customerName`, `customerEmail`, `customerPhone`, `description`, `lineItems?` (JSON stringified), `amount`, `currency`, `scheduledDate?`, `status` (`SCHEDULED` | `IN_PROGRESS` | `COMPLETE`), `completedAt?`.
 
 ### 2.6 `Invoice`
-Invoices auto-created on acceptance (`ON_ACCEPT`), auto-drafted on job completion (`ON_COMPLETE`), or created directly via `POST /api/invoices`.
+Invoices auto-created on acceptance (`ON_ACCEPT` -> `FULL`, `SPLIT` -> `DEPOSIT`), auto-drafted on job completion (`ON_COMPLETE` -> `FULL`, `SPLIT` -> `BALANCE`), or created directly via `POST /api/invoices`.
 
-- Fields: `id`, `jobId?`, `quoteId?`, `leadId?`, `businessId`, `customerName`, `customerEmail`, `invoiceNumber` (`INV-001` etc.), `lineItems` (JSON stringified), `subtotal`, `discountPence`, `taxRateBps`, `taxPence`, `deliveryFeePence`, `total`, `currency`, `notes?`, `paymentLinkUrl?`, `paymentReference?` (`@unique`), `gatewayPaymentId?`, `status` (`DRAFT` | `SENT` | `PAID` | `OVERDUE`), `sentAt?`, `paidAt?`, `dueDate`, `emailDeliveryStatus` (`PENDING` | `DELIVERED` | `BOUNCED`).
+- Fields: `id`, `jobId?`, `quoteId?`, `leadId?`, `businessId`, `customerName`, `customerEmail`, `invoiceNumber` (`INV-001` etc.), `lineItems` (JSON stringified), `subtotal`, `discountPence`, `taxRateBps`, `taxPence`, `deliveryFeePence`, `total`, `currency`, `paymentPhase` (`@default("FULL")`: `"FULL"` \| `"DEPOSIT"` \| `"BALANCE"`), `notes?`, `paymentLinkUrl?`, `paymentReference?` (`@unique`), `gatewayPaymentId?`, `status` (`DRAFT` | `SENT` | `PAID` | `OVERDUE`), `sentAt?`, `paidAt?`, `dueDate`, `emailDeliveryStatus` (`PENDING` | `DELIVERED` | `BOUNCED`).
 
 ### 2.7 `ReviewRequest` & `ActivityLog`
 - `ReviewRequest`: `id`, `invoiceId`, `jobId?`, `businessId`, `customerName`, `customerEmail`, `status` (`PENDING` | `SENT` | `REMINDER_SENT`), `sentAt?`, `reminderSentAt?`, `unsubscribeToken` (`@unique`), `unsubscribedAt?`.

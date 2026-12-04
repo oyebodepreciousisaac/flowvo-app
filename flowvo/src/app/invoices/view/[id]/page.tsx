@@ -389,9 +389,11 @@ export default async function PublicInvoiceViewPage({ params, searchParams }: Pa
 
         </div>
 
-        {/* Footer */}
+        {/* Footer / Viral Growth Loop */}
         <div className="text-center text-xs text-[var(--color-text-muted)] py-4">
-          <p>Powered by Settlevo • Secure &amp; Verified Invoice System</p>
+          <Link href="/" className="hover:text-[var(--color-primary)] transition-colors">
+            Sent with <strong className="font-semibold text-[var(--color-text)]">Settlevo</strong> — Create clean invoices &amp; get paid faster →
+          </Link>
         </div>
 
       </div>

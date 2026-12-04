@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { getNextInvoiceNumber } from "@/lib/invoice";
 import { isSameOrigin } from "@/lib/security";
 import { formatAmount } from "@/lib/currency";
+import { computeDepositSplit } from "@/lib/quote-pricing";
 
 const updateJobSchema = z.object({
   status: z.enum(["SCHEDULED", "IN_PROGRESS", "COMPLETE"]).optional(),
@@ -101,13 +102,50 @@ export async function PATCH(
     data: updateData,
   });
 
-  // Handle side-effects of COMPLETE: Auto-draft Invoice
-  let invoice = job.invoices[0];
-  if (status === "COMPLETE" && !invoice) {
+  // Handle side-effects of COMPLETE: Auto-draft Balance Invoice (for SPLIT quotes) or Full Invoice (for ON_COMPLETE)
+  const existingFullOrBalance = job.invoices.find(
+    (inv) => inv.paymentPhase === "FULL" || inv.paymentPhase === "BALANCE"
+  );
+  let invoice = existingFullOrBalance ?? job.invoices[0];
+
+  const isSplitQuote = job.quote?.billingMode === "SPLIT";
+  const shouldCreateFinalInvoice =
+    status === "COMPLETE" &&
+    !existingFullOrBalance &&
+    (isSplitQuote || job.invoices.length === 0);
+
+  if (shouldCreateFinalInvoice) {
     const invoiceNumber = await getNextInvoiceNumber(session.user.businessId);
     const dueDate = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000); // Net 30
-
     const invoiceCurrency = (job.currency || "NGN").toUpperCase();
+
+    const depositInv = job.invoices.find((inv) => inv.paymentPhase === "DEPOSIT");
+    const split =
+      isSplitQuote && job.quote
+        ? computeDepositSplit(job.quote.total, job.quote.depositPercent || 50)
+        : null;
+
+    const finalTotal = split
+      ? depositInv
+        ? Math.max(0, job.quote!.total - depositInv.total)
+        : split.balanceAmount
+      : job.quote?.total ?? job.amount;
+
+    const finalLineItems = split
+      ? JSON.stringify([
+          {
+            id: "balance-1",
+            description: `Final Balance (${split.balancePercent}% of ${formatAmount(job.quote!.total, invoiceCurrency)}) — ${job.description}`,
+            quantity: 1,
+            unitPricePence: finalTotal,
+            lineTotalPence: finalTotal,
+          },
+        ])
+      : job.lineItems || "[]";
+
+    const balanceNote = split
+      ? `Remaining ${split.balancePercent}% balance after ${split.depositPercent}% upfront deposit${depositInv ? ` (${depositInv.invoiceNumber})` : ""}.`
+      : null;
 
     invoice = await prisma.invoice.create({
       data: {
@@ -118,15 +156,16 @@ export async function PATCH(
         customerName: job.customerName,
         customerEmail: job.customerEmail,
         invoiceNumber,
-        lineItems: job.lineItems || "[]",
-        subtotal: job.quote?.subtotal ?? job.amount,
-        discountPence: job.quote?.discountPence ?? 0,
-        taxRateBps: job.quote?.taxRateBps ?? 0,
-        taxPence: job.quote?.taxPence ?? 0,
-        deliveryFeePence: job.quote?.deliveryFeePence ?? 0,
-        total: job.quote?.total ?? job.amount,
+        lineItems: finalLineItems,
+        subtotal: split ? finalTotal : job.quote?.subtotal ?? job.amount,
+        discountPence: split ? 0 : job.quote?.discountPence ?? 0,
+        taxRateBps: split ? 0 : job.quote?.taxRateBps ?? 0,
+        taxPence: split ? 0 : job.quote?.taxPence ?? 0,
+        deliveryFeePence: split ? 0 : job.quote?.deliveryFeePence ?? 0,
+        total: finalTotal,
         currency: invoiceCurrency,
-        notes: job.quote?.notes ?? null,
+        paymentPhase: split ? "BALANCE" : "FULL",
+        notes: [balanceNote, job.quote?.notes].filter(Boolean).join("\n\n") || null,
         status: "DRAFT",
         dueDate,
       },
@@ -144,7 +183,9 @@ export async function PATCH(
         entityId: invoice.id,
         eventType: "invoice.drafted",
         status: "SUCCESS",
-        detail: `Invoice ${invoiceNumber} automatically drafted (${formatAmount(job.amount, invoiceCurrency)})`,
+        detail: split
+          ? `Final balance invoice ${invoiceNumber} (${split.balancePercent}%) drafted (${formatAmount(finalTotal, invoiceCurrency)})`
+          : `Invoice ${invoiceNumber} automatically drafted (${formatAmount(finalTotal, invoiceCurrency)})`,
       },
     });
 
@@ -159,7 +200,7 @@ export async function PATCH(
         entityId: job.id,
         eventType: "job.status_complete",
         status: "SUCCESS",
-        detail: `Job marked complete by owner. Invoice ${invoiceNumber} drafted.`,
+        detail: `Work marked complete. Invoice ${invoiceNumber} drafted.`,
       },
     });
   } else if (status === "IN_PROGRESS") {

@@ -1,6 +1,6 @@
 // Cross-tab real-time event broadcaster for instant multi-tab live sync
 
-const CHANNEL_NAME = "flowvo_live_events";
+const CHANNEL_NAME = "settlevo_live_events";
 
 export function broadcastLiveEvent(eventType: string, payload?: unknown) {
   if (typeof window === "undefined") return;
@@ -13,7 +13,7 @@ export function broadcastLiveEvent(eventType: string, payload?: unknown) {
     } else {
       // Fallback via localStorage event
       localStorage.setItem(
-        "flowvo_last_event",
+        "settlevo_last_event",
         JSON.stringify({ type: eventType, payload, timestamp: Date.now() })
       );
     }
@@ -37,7 +37,7 @@ export function subscribeToLiveEvents(callback: (event: { type: string; payload?
   }
 
   const storageHandler = (e: StorageEvent) => {
-    if (e.key === "flowvo_last_event" && e.newValue) {
+    if (e.key === "settlevo_last_event" && e.newValue) {
       try {
         const parsed = JSON.parse(e.newValue);
         callback(parsed);

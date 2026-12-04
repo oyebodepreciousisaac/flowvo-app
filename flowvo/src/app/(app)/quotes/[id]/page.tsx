@@ -115,7 +115,11 @@ export default async function QuoteDetailPage({ params }: PageProps) {
               </h1>
               <StatusChip status={quote.status} />
               <span className="px-2.5 py-0.5 text-[11px] font-semibold rounded-full bg-[var(--color-surface-muted)] text-[var(--color-text-secondary)] border border-[var(--color-border)]">
-                {quote.billingMode === "ON_ACCEPT" ? "Bills on Acceptance" : "Bills on Completion"}
+                {quote.billingMode === "ON_ACCEPT"
+                  ? "Full payment upfront"
+                  : quote.billingMode === "SPLIT"
+                  ? `Split: ${quote.depositPercent}% upfront / ${100 - quote.depositPercent}% when done`
+                  : "Pay after work is done"}
               </span>
             </div>
             <p className="mt-1 text-sm text-[var(--color-text-secondary)]">

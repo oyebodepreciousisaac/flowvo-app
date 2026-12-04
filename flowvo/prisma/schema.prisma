@@ -37,7 +37,8 @@ model Business {
   reviewReminderDelayDays Int             @default(4)
   businessCategory        String          @default("GENERAL") // "GENERAL" | "CUSTOM_ORDERS" | "FREELANCE" | "TRADES"
   workLabel               String          @default("Orders & Jobs") // e.g. "Orders", "Projects", "Jobs"
-  defaultBillingMode      String          @default("ON_COMPLETE") // "ON_ACCEPT" | "ON_COMPLETE"
+  defaultBillingMode      String          @default("ON_COMPLETE") // "ON_ACCEPT" | "ON_COMPLETE" | "SPLIT"
+  defaultDepositPercent   Int?            // Optional 1-99% upfront deposit when defaultBillingMode === "SPLIT"
   servicePresets          String?         // JSON array of reusable { id, label, description, unitPricePence }
   createdAt               DateTime        @default(now())
   updatedAt               DateTime        @updatedAt
@@ -123,7 +124,8 @@ model Quote {
   total            Int           // in smallest unit
   currency         String        @default("GBP") // "GBP", "NGN", "EUR", "USD"
   notes            String?
-  billingMode      String        @default("ON_COMPLETE") // "ON_ACCEPT" | "ON_COMPLETE"
+  billingMode      String        @default("ON_COMPLETE") // "ON_ACCEPT" | "ON_COMPLETE" | "SPLIT"
+  depositPercent   Int           @default(100) // 100 for ON_ACCEPT, 0 for ON_COMPLETE, 1..99 for SPLIT
   status           String        @default("DRAFT") // DRAFT | SENT | ACCEPTED | DECLINED
   sentAt         DateTime?
   followUpSentAt DateTime?
@@ -186,6 +188,7 @@ model Invoice {
   deliveryFeePence    Int             @default(0)
   total               Int             // in pence/kobo/cents
   currency            String          @default("GBP") // "GBP", "NGN", "EUR", "USD"
+  paymentPhase        String          @default("FULL") // "FULL" | "DEPOSIT" | "BALANCE"
   notes               String?
   paymentLinkUrl      String?
   paymentReference    String?         @unique

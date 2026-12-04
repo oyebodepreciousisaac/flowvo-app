@@ -28,6 +28,8 @@ export interface PaymentInfo {
   invoiceId?: string | null;
   invoiceNumber?: string | null;
   invoiceStatus?: string | null;
+  paymentPhase?: string | null;
+  totalFormatted?: string | null;
   paidAtFormatted?: string | null;
   paymentLinkUrl?: string | null;
   paymentReference?: string | null;
@@ -50,6 +52,7 @@ interface QuoteAcceptanceCardProps {
   quoteToken: string;
   initialStatus: string;
   billingMode?: string;
+  depositPercent?: number;
   businessName: string;
   totalFormatted: string;
   currency: string;
@@ -62,6 +65,7 @@ export function QuoteAcceptanceCard({
   quoteToken,
   initialStatus,
   billingMode = "ON_COMPLETE",
+  depositPercent,
   businessName,
   totalFormatted,
   currency,
@@ -101,6 +105,9 @@ export function QuoteAcceptanceCard({
   );
 
   const isPaid = paymentInfo?.invoiceStatus === "PAID";
+  const isDepositPhase =
+    paymentInfo?.paymentPhase === "DEPOSIT" || billingMode === "SPLIT";
+  const amountDueDisplay = paymentInfo?.totalFormatted || totalFormatted;
   const contactPhone = paymentInfo?.businessPhone || "";
   const invoiceNumber = paymentInfo?.invoiceNumber || `Q-${quoteToken.slice(0, 8).toUpperCase()}`;
 
@@ -252,7 +259,7 @@ export function QuoteAcceptanceCard({
         </div>
 
         {/* If billing is deferred until work/order completion and invoice has not been issued yet */}
-        {!paymentInfo?.invoiceId && billingMode !== "ON_ACCEPT" ? (
+        {!paymentInfo?.invoiceId && billingMode !== "ON_ACCEPT" && billingMode !== "SPLIT" ? (
           <div className="rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] p-6 text-center space-y-3 shadow-[var(--shadow-card)]">
             <p className="text-sm font-semibold text-[var(--color-text)]">
               Your invoice will be sent once the order or work is completed.
@@ -281,10 +288,12 @@ export function QuoteAcceptanceCard({
             </div>
             <div>
               <span className="text-xs uppercase font-extrabold tracking-wider text-emerald-800 dark:text-emerald-300">
-                Payment Settled
+                Payment Confirmed
               </span>
               <h3 className="text-2xl font-extrabold text-emerald-950 dark:text-emerald-100">
-                Payment Received in Full
+                {isDepositPhase
+                  ? `Upfront Deposit Received (${depositPercent ?? ""}${depositPercent ? "%" : ""})`
+                  : "Payment Received in Full"}
               </h3>
               <p className="mt-1 text-xs text-emerald-800/80 dark:text-emerald-300/80">
                 {paymentInfo?.paidAtFormatted
@@ -332,10 +341,12 @@ export function QuoteAcceptanceCard({
             <div className="px-6 py-4 bg-[var(--color-surface-muted)] border-b border-[var(--color-border)] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
               <div>
                 <span className="text-[11px] uppercase tracking-wider font-bold text-[var(--color-text-muted)]">
-                  Total Amount Payable
+                  {isDepositPhase
+                    ? `Upfront Deposit Due Now${depositPercent ? ` (${depositPercent}%)` : ""}`
+                    : "Total Amount Due"}
                 </span>
                 <div className="text-2xl sm:text-3xl font-extrabold text-[var(--color-primary)] font-mono">
-                  {totalFormatted}
+                  {amountDueDisplay}
                 </div>
               </div>
 

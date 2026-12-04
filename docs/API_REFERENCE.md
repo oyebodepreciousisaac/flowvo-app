@@ -1,4 +1,4 @@
-# Settlevo (Flowvo) — API Reference Manual
+# Settlevo — API Reference Manual
 
 > **Base URL (Local):** `http://localhost:3000/api`  
 > **Base URL (Production):** `https://<domain>/api`  
@@ -22,10 +22,10 @@
     "confirmPassword": "StrongPassword123!"
   }
   ```
-- **Behavior:** Hashes password (`bcrypt` 12 rounds), creates `Business` with starter category defaults (`workLabel`, `defaultBillingMode`, `servicePresets`) and `User`, and sets `httpOnly` cookie `flowvo_session`.
+- **Behavior:** Hashes password (`bcrypt` 12 rounds), creates `Business` with starter category defaults (`workLabel`, `defaultBillingMode`, `servicePresets`) and `User`, and sets `httpOnly` cookie `settlevo_session`.
 
 ### 1.2 Login / Logout / Password Reset / Change Password
-- `POST /api/auth/login` — Email/password login (`flowvo_session` cookie).
+- `POST /api/auth/login` — Email/password login (`settlevo_session` cookie).
 - `POST /api/auth/logout` — Clears session row & cookie.
 - `POST /api/auth/forgot-password` — Generates 256-bit `PasswordResetToken` & dispatches reset email.
 - `POST /api/auth/reset-password` — Consumes reset token and updates password hash.
@@ -56,7 +56,7 @@
 
 ### 2.2 Public Customer Quote Portals & Actions
 - `GET /q/[quoteToken]` — Server-rendered customer quotation page showing itemized lines, subtotal, discount, tax, delivery fee, notes, and acceptance controls.
-- `POST /api/quotes/[id]/accept` — Public (by `quoteToken`) or Authenticated (by quote `id`): transitions `Quote` -> `ACCEPTED`, `Lead` -> `WON`, creates `Job`. When `quote.billingMode === "ON_ACCEPT"`, immediately creates an `Invoice` + payment link; when `"ON_COMPLETE"`, defers invoice creation until work completion.
+- `POST /api/quotes/[id]/accept` — Public (by `quoteToken`) or Authenticated (by quote `id`): transitions `Quote` -> `ACCEPTED`, `Lead` -> `WON`, creates `Job`. When `quote.billingMode === "ON_ACCEPT"`, immediately creates a `FULL` `Invoice` + payment link; when `"SPLIT"`, immediately creates a `DEPOSIT` `Invoice` for `quote.depositPercent`%; when `"ON_COMPLETE"`, defers invoice creation until work completion.
 - `POST /api/quotes/[id]/decline` — Public (by `quoteToken`) or Authenticated (by quote `id`): transitions `Quote` -> `DECLINED`, `Lead` -> `LOST`.
 - `POST /api/quotes/[id]/receipt` — Public (by `quoteToken`) or Authenticated (by quote `id`): records bank-transfer receipt proof (`senderName`, `bankName`, `reference`, optional image upload validated by magic bytes / MIME / max 2MB).
 
@@ -72,12 +72,12 @@ All routes below enforce active `getCurrentSession()`, strict `businessId` tenan
 - `PATCH /api/leads/[id]` — Update lead status manually.
 
 ### 3.2 Quotes
-- `POST /api/quotes` — Create a `DRAFT` quote with server-computed `computeQuoteTotals` (`lineItems`, `discountPence`, `taxRateBps`, `deliveryFeePence`, `notes`, `billingMode`, `currency`).
-- `PATCH /api/quotes/[id]` — Edit a `DRAFT` quote's line items, fees, notes, currency, or `billingMode` (returns `409 Conflict` if not in `DRAFT`).
+- `POST /api/quotes` — Create a `DRAFT` quote with server-computed `computeQuoteTotals` (`lineItems`, `discountPence`, `taxRateBps`, `deliveryFeePence`, `notes`, `billingMode`, optional `depositPercent` 1–99 when `SPLIT`, `currency`).
+- `PATCH /api/quotes/[id]` — Edit a `DRAFT` quote's line items, fees, notes, currency, `billingMode`, or `depositPercent` (returns `409 Conflict` if not in `DRAFT`).
 - `POST /api/quotes/[id]/send` — Send quote via email (`channel: "email"`) or prepare WhatsApp send (`channel: "whatsapp"`), moving quote to `SENT`.
 
 ### 3.3 Orders & Jobs
-- `PATCH /api/jobs/[id]` — Update status (`SCHEDULED`, `IN_PROGRESS`, `COMPLETE`) or `scheduledDate`. When transitioned to `COMPLETE`, creates a draft `Invoice` (`INV-XXX`) if none exists yet, carrying over subtotal, discount, tax, delivery fee, notes, and currency.
+- `PATCH /api/jobs/[id]` — Update status (`SCHEDULED`, `IN_PROGRESS`, `COMPLETE`) or `scheduledDate`. When transitioned to `COMPLETE`, creates a draft `BALANCE` `Invoice` (for `SPLIT` quotes, remaining balance after deposit) or `FULL` `Invoice` (`INV-XXX`) if none exists yet.
 
 ### 3.4 Invoices & Direct Billing
 - `POST /api/invoices` — Create a standalone direct draft `Invoice` (`customerName`, `customerEmail`, `lineItems`, `discountPence`, `taxRateBps`, `deliveryFeePence`, `notes`, `dueDays`, optional `leadId`) without requiring a prior quote/job.
