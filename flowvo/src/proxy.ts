@@ -9,6 +9,20 @@ export function proxy(request: NextRequest) {
     return NextResponse.next();
   }
 
+  const adminSessionToken = request.cookies.get("settlevo_admin_session")?.value;
+
+  if (pathname === "/admin" || pathname.startsWith("/admin/")) {
+    const tenantToken =
+      request.cookies.get("settlevo_session")?.value ??
+      request.cookies.get("flowvo_session")?.value;
+
+    if (!adminSessionToken && !tenantToken) {
+      return NextResponse.redirect(new URL("/admin/login", request.url));
+    }
+
+    return NextResponse.next();
+  }
+
   const sessionToken =
     request.cookies.get("settlevo_session")?.value ??
     request.cookies.get("flowvo_session")?.value;

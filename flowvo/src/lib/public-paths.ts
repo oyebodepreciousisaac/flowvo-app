@@ -7,6 +7,7 @@
 export const PUBLIC_PATHS = [
   "/",
   "/login",
+  "/admin/login",
   "/register",
   "/forgot-password",
   "/manifest.json",
@@ -25,6 +26,7 @@ export const PUBLIC_PREFIXES = [
   "/unsubscribe/",
   "/api/enquiry/",
   "/api/auth/",
+  "/api/admin/auth/",
   "/api/cron/",
   "/api/webhooks/",
   "/api/health",
