@@ -1,5 +1,5 @@
 // Settlevo Progressive Web App Service Worker
-const CACHE_NAME = 'settlevo-cache-v2';
+const CACHE_NAME = 'settlevo-cache-v3';
 const PRECACHE_ASSETS = [
   '/offline.html',
   '/manifest.json',
@@ -45,14 +45,21 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Never cache API routes or Server Actions mutations
+  // Never cache API routes, non-GET mutations, or dev/Next runtime bundles on localhost
+  const isLocalDev =
+    self.location.hostname === 'localhost' || self.location.hostname === '127.0.0.1';
   if (url.pathname.startsWith('/api/') || request.method !== 'GET') {
     return;
   }
 
-  // Static Assets (_next/static, public images/icons) -> Cache-first with network fallback
+  // Skip _next/static caching on localhost so HMR/rebuilds never serve stale JS chunks
+  if (url.pathname.startsWith('/_next/static/') && isLocalDev) {
+    return;
+  }
+
+  // Public images/icons & immutable production _next/static chunks -> Cache-first with network fallback
   if (
-    url.pathname.startsWith('/_next/static/') ||
+    (!isLocalDev && url.pathname.startsWith('/_next/static/')) ||
     url.pathname.startsWith('/icons/') ||
     url.pathname.endsWith('.svg') ||
     url.pathname.endsWith('.png') ||

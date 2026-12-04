@@ -60,12 +60,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
-        {/* Anti-flash theme script — must be first, before any CSS is applied */}
-        <Script
-          id="flowvo-theme-anti-flash"
-          strategy="beforeInteractive"
-          dangerouslySetInnerHTML={{ __html: themeScript }}
-        />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link
@@ -78,6 +72,12 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <meta name="theme-color" content="#0D5C4E" />
       </head>
       <body>
+        {/* Anti-flash theme script — placed in body so Next.js hoists beforeInteractive without React <head> script warning */}
+        <Script
+          id="flowvo-theme-anti-flash"
+          strategy="beforeInteractive"
+          dangerouslySetInnerHTML={{ __html: themeScript }}
+        />
         <PWARegister />
         {children}
       </body>
