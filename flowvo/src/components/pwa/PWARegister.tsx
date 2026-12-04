@@ -2,9 +2,14 @@
 
 import { useEffect } from "react";
 
+export interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: "accepted" | "dismissed"; platform?: string }>;
+}
+
 declare global {
   interface Window {
-    __settlevoDeferredInstallPrompt?: any;
+    __settlevoDeferredInstallPrompt?: BeforeInstallPromptEvent | null;
   }
 }
 
@@ -44,7 +49,7 @@ export function PWARegister() {
     // Capture beforeinstallprompt event whenever it arrives
     const handleBeforeInstallPrompt = (e: Event) => {
       e.preventDefault();
-      window.__settlevoDeferredInstallPrompt = e;
+      window.__settlevoDeferredInstallPrompt = e as BeforeInstallPromptEvent;
       window.dispatchEvent(new CustomEvent("settlevo:pwa-installable"));
     };
 

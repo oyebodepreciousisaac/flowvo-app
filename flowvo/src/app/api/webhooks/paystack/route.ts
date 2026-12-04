@@ -13,7 +13,16 @@ export async function POST(request: NextRequest) {
   }
 
   const signature = request.headers.get("x-paystack-signature");
-  let payload: Record<string, any>;
+  let payload: {
+    event?: string;
+    data?: {
+      id?: string | number;
+      reference?: string;
+      amount?: number | string;
+      currency?: string;
+      metadata?: { invoiceId?: string };
+    };
+  };
   try {
     payload = JSON.parse(rawBody);
   } catch {

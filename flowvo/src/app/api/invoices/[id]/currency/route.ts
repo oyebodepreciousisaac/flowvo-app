@@ -57,11 +57,13 @@ export async function PATCH(
     try {
       const parsed = JSON.parse(invoice.lineItems);
       if (Array.isArray(parsed)) {
-        const updatedItems = parsed.map((item: any) => ({
-          ...item,
-          unitPricePence: convertCurrency(item.unitPricePence || 0, oldCurrency, targetCurrency),
-          lineTotalPence: convertCurrency(item.lineTotalPence || 0, oldCurrency, targetCurrency),
-        }));
+        const updatedItems = parsed.map(
+          (item: { unitPricePence?: number; lineTotalPence?: number; [key: string]: unknown }) => ({
+            ...item,
+            unitPricePence: convertCurrency(item.unitPricePence || 0, oldCurrency, targetCurrency),
+            lineTotalPence: convertCurrency(item.lineTotalPence || 0, oldCurrency, targetCurrency),
+          })
+        );
         newLineItems = JSON.stringify(updatedItems);
       }
     } catch {

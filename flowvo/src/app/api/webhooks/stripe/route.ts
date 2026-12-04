@@ -31,7 +31,22 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Invalid webhook signature" }, { status: 401 });
   }
 
-  let payload: Record<string, any>;
+  let payload: {
+    type?: string;
+    data?: {
+      object?: {
+        id?: string;
+        client_reference_id?: string | null;
+        payment_status?: string;
+        status?: string;
+        amount_total?: number | null;
+        amount_received?: number | null;
+        amount?: number | null;
+        currency?: string | null;
+        metadata?: { invoiceId?: string };
+      };
+    };
+  };
   try {
     payload = JSON.parse(rawBody);
   } catch {

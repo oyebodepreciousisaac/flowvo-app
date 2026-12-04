@@ -24,7 +24,7 @@ describe("Progressive Web App (PWA) Architecture & Assets", () => {
     expect(manifest.icons.length).toBeGreaterThanOrEqual(3);
 
     // Verify presence of 192, 512, and maskable icons
-    const sizes = manifest.icons.map((i: any) => i.sizes);
+    const sizes = manifest.icons.map((i: { sizes?: string }) => i.sizes);
     expect(sizes).toContain("192x192");
     expect(sizes).toContain("512x512");
   });

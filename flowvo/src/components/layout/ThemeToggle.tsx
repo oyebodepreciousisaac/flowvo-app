@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useSyncExternalStore } from "react";
 import { Sun, Moon } from "lucide-react";
 
 type ThemePreference = "light" | "dark";
@@ -9,28 +9,35 @@ function applyTheme(pref: ThemePreference) {
   document.documentElement.setAttribute("data-theme", pref);
 }
 
-export function ThemeToggle() {
-  const [theme, setTheme] = useState<ThemePreference>("light");
+function subscribeTheme(cb: () => void) {
+  window.addEventListener("storage", cb);
+  window.addEventListener("settlevo:theme-change", cb);
+  return () => {
+    window.removeEventListener("storage", cb);
+    window.removeEventListener("settlevo:theme-change", cb);
+  };
+}
 
-  // Read stored preference on first mount
-  useEffect(() => {
-    const stored = localStorage.getItem("flowvo-theme") as ThemePreference | null;
-    // Default: follow OS if no stored preference
-    const initial: ThemePreference =
-      stored === "dark" || stored === "light"
-        ? stored
-        : window.matchMedia("(prefers-color-scheme: dark)").matches
-        ? "dark"
-        : "light";
-    setTheme(initial);
-    applyTheme(initial);
-  }, []);
+function getThemeSnapshot(): ThemePreference {
+  const attr = document.documentElement.getAttribute("data-theme");
+  if (attr === "dark" || attr === "light") return attr;
+  const stored = localStorage.getItem("flowvo-theme");
+  if (stored === "dark" || stored === "light") return stored;
+  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+}
+
+export function ThemeToggle() {
+  const theme = useSyncExternalStore(
+    subscribeTheme,
+    getThemeSnapshot,
+    () => "light" as ThemePreference
+  );
 
   function toggle() {
     const next: ThemePreference = theme === "light" ? "dark" : "light";
-    setTheme(next);
     localStorage.setItem("flowvo-theme", next);
     applyTheme(next);
+    window.dispatchEvent(new CustomEvent("settlevo:theme-change"));
   }
 
   const isDark = theme === "dark";

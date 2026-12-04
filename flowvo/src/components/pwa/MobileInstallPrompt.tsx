@@ -1,55 +1,87 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback, useSyncExternalStore } from "react";
 import { Download, X, Share2, Smartphone, Monitor, MoreVertical, Menu, CheckCircle2 } from "lucide-react";
 import { isPwaInstalled } from "@/lib/pwa";
 
 type DeviceType = "samsung" | "android" | "ios" | "desktop";
 
+function subscribeInstallState(cb: () => void) {
+  window.addEventListener("settlevo:pwa-installed", cb);
+  return () => window.removeEventListener("settlevo:pwa-installed", cb);
+}
+
+function detectDeviceType(): DeviceType {
+  if (typeof window === "undefined") return "android";
+  const ua = window.navigator.userAgent.toLowerCase();
+  const isIosDevice =
+    /iphone|ipad|ipod/.test(ua) &&
+    !(window as Window & { MSStream?: unknown }).MSStream;
+  if (isIosDevice) return "ios";
+  if (/samsungbrowser/.test(ua)) return "samsung";
+  if (/android/.test(ua)) return "android";
+  return "desktop";
+}
+
 export function MobileInstallPrompt() {
   const [showBanner, setShowBanner] = useState(false);
   const [deviceType, setDeviceType] = useState<DeviceType>("android");
   const [showManualGuide, setShowManualGuide] = useState(false);
-  const [alreadyInstalled, setAlreadyInstalled] = useState(false);
+  const installedSnapshot = useSyncExternalStore(
+    subscribeInstallState,
+    isPwaInstalled,
+    () => false
+  );
+  const [installedOverride, setInstalledOverride] = useState(false);
+  const alreadyInstalled = installedSnapshot || installedOverride;
+
+  const triggerInstallFlow = useCallback(async () => {
+    if (isPwaInstalled()) {
+      setInstalledOverride(true);
+      setShowManualGuide(true);
+      return;
+    }
+
+    if (window.__settlevoDeferredInstallPrompt) {
+      try {
+        window.__settlevoDeferredInstallPrompt.prompt();
+        const choice = await window.__settlevoDeferredInstallPrompt.userChoice;
+        if (choice.outcome === "accepted") {
+          window.__settlevoDeferredInstallPrompt = null;
+          setShowBanner(false);
+          setShowManualGuide(false);
+          setInstalledOverride(true);
+        }
+        return;
+      } catch (err) {
+        console.warn("[Settlevo PWA] Native prompt error:", err);
+      }
+    }
+
+    setShowManualGuide(true);
+  }, []);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
 
-    // Check if already running in standalone PWA mode
-    const installed = isPwaInstalled();
-    setAlreadyInstalled(installed);
+    const detected = detectDeviceType();
+    const syncTimer = window.setTimeout(() => {
+      setDeviceType(detected);
+    }, 0);
 
-    // Detect browser & device environment accurately
-    const ua = window.navigator.userAgent.toLowerCase();
-    const isIosDevice = /iphone|ipad|ipod/.test(ua) && !(window as any).MSStream;
-    const isSamsungBrowser = /samsungbrowser/.test(ua);
-    const isAndroidDevice = /android/.test(ua);
-
-    let detected: DeviceType = "desktop";
-    if (isIosDevice) {
-      detected = "ios";
-    } else if (isSamsungBrowser) {
-      detected = "samsung";
-    } else if (isAndroidDevice) {
-      detected = "android";
-    }
-    setDeviceType(detected);
-
-    // Always listen for manual install trigger from sidebar / header buttons
     const handleTriggerInstall = () => {
-      triggerInstallFlow(detected);
+      void triggerInstallFlow();
     };
     window.addEventListener("settlevo:trigger-mobile-install", handleTriggerInstall);
 
-    // Check if already installed; if so, skip automatic floating banner
-    if (installed) {
+    if (alreadyInstalled) {
       return () => {
+        window.clearTimeout(syncTimer);
         window.removeEventListener("settlevo:trigger-mobile-install", handleTriggerInstall);
       };
     }
 
-    // Check dismissal only for the auto-showing floating banner
-    let canShowBanner = isIosDevice || isSamsungBrowser || isAndroidDevice;
+    let canShowBanner = detected === "ios" || detected === "samsung" || detected === "android";
     try {
       const dismissedAt = localStorage.getItem("settlevo-pwa-dismissed");
       if (dismissedAt) {
@@ -60,52 +92,19 @@ export function MobileInstallPrompt() {
       }
     } catch {}
 
+    let bannerTimer: number | undefined;
     if (canShowBanner) {
-      const timer = setTimeout(() => {
+      bannerTimer = window.setTimeout(() => {
         setShowBanner(true);
       }, 2500);
-
-      return () => {
-        clearTimeout(timer);
-        window.removeEventListener("settlevo:trigger-mobile-install", handleTriggerInstall);
-      };
     }
 
     return () => {
+      window.clearTimeout(syncTimer);
+      if (bannerTimer !== undefined) window.clearTimeout(bannerTimer);
       window.removeEventListener("settlevo:trigger-mobile-install", handleTriggerInstall);
     };
-  }, []);
-
-  const triggerInstallFlow = async (overrideDevice?: DeviceType) => {
-    const currentDevice = overrideDevice || deviceType;
-
-    // If already installed, show confirmation state
-    if (isPwaInstalled()) {
-      setAlreadyInstalled(true);
-      setShowManualGuide(true);
-      return;
-    }
-
-    // 1. If native Android / Samsung / Chromium prompt is available, launch it directly!
-    if (window.__settlevoDeferredInstallPrompt) {
-      try {
-        window.__settlevoDeferredInstallPrompt.prompt();
-        const choice = await window.__settlevoDeferredInstallPrompt.userChoice;
-        if (choice.outcome === "accepted") {
-          window.__settlevoDeferredInstallPrompt = null;
-          setShowBanner(false);
-          setShowManualGuide(false);
-          setAlreadyInstalled(true);
-        }
-        return;
-      } catch (err) {
-        console.warn("[Settlevo PWA] Native prompt error:", err);
-      }
-    }
-
-    // 2. If native prompt is not available, open the exact platform-specific guide modal
-    setShowManualGuide(true);
-  };
+  }, [alreadyInstalled, triggerInstallFlow]);
 
   const handleDismissBanner = () => {
     setShowBanner(false);

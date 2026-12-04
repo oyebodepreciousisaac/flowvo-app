@@ -210,25 +210,25 @@ describe("Slice A: Idempotent Payment Success Processing", () => {
       reviewRequests: [],
     };
 
-    const findUniqueSpy = vi.spyOn(prisma.invoice, "findUnique").mockResolvedValueOnce({
+    vi.spyOn(prisma.invoice, "findUnique").mockResolvedValueOnce({
       ...fakeInvoice,
       status: "SENT",
       paidAt: null,
-    } as any);
+    } as unknown as Awaited<ReturnType<typeof prisma.invoice.findUnique>>);
 
     const updateSpy = vi.spyOn(prisma.invoice, "update").mockResolvedValueOnce({
       ...fakeInvoice,
       status: "PAID",
       paidAt: new Date(),
-    } as any);
+    } as unknown as Awaited<ReturnType<typeof prisma.invoice.update>>);
 
-    const activitySpy = vi.spyOn(prisma.activityLog, "create").mockResolvedValue({} as any);
-    const reviewSpy = vi.spyOn(prisma.reviewRequest, "findFirst").mockResolvedValue(null);
-    const reviewCreateSpy = vi.spyOn(prisma.reviewRequest, "create").mockResolvedValue({
+    vi.spyOn(prisma.activityLog, "create").mockResolvedValue({} as Awaited<ReturnType<typeof prisma.activityLog.create>>);
+    vi.spyOn(prisma.reviewRequest, "findFirst").mockResolvedValue(null);
+    vi.spyOn(prisma.reviewRequest, "create").mockResolvedValue({
       id: "rev-1",
       unsubscribeToken: "tok-123",
-    } as any);
-    const reviewUpdateSpy = vi.spyOn(prisma.reviewRequest, "update").mockResolvedValue({} as any);
+    } as Awaited<ReturnType<typeof prisma.reviewRequest.create>>);
+    vi.spyOn(prisma.reviewRequest, "update").mockResolvedValue({} as Awaited<ReturnType<typeof prisma.reviewRequest.update>>);
 
     const result = await processInvoicePaymentSuccess({
       invoiceId: "inv-test-slice-a",
@@ -253,7 +253,7 @@ describe("Slice A: Idempotent Payment Success Processing", () => {
       ...fakeInvoice,
       status: "PAID",
       paidAt: new Date(),
-    } as any);
+    } as unknown as Awaited<ReturnType<typeof prisma.invoice.findUnique>>);
 
     const secondResult = await processInvoicePaymentSuccess({
       invoiceId: "inv-test-slice-a",
@@ -299,7 +299,7 @@ describe("Slice A: Idempotent Payment Success Processing", () => {
         },
       });
 
-      const updateSpy = vi.spyOn(prisma.invoice, "update").mockResolvedValueOnce({} as any);
+      const updateSpy = vi.spyOn(prisma.invoice, "update").mockResolvedValueOnce({} as Awaited<ReturnType<typeof prisma.invoice.update>>);
 
       const res = await generateInvoicePaymentLink({
         invoice: {

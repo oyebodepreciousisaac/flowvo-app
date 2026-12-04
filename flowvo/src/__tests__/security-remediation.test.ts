@@ -6,6 +6,8 @@ import { verifyStripeWebhookSignature } from "@/lib/stripe";
 import { verifyAndConfirmInvoiceReturnPayment } from "@/lib/invoice-payment";
 import { prisma } from "@/lib/prisma";
 
+type MockInvoiceWithBusiness = Awaited<ReturnType<typeof prisma.invoice.findUnique>>;
+
 describe("Security Audit & Remediation Verification", () => {
   describe("1. Timing-Safe String Comparison (CWE-208)", () => {
     it("returns true for identical strings", () => {
@@ -157,7 +159,7 @@ describe("Security Audit & Remediation Verification", () => {
           paystackSecretKey: null,
           stripeSecretKey: null,
         },
-      } as any);
+      } as unknown as MockInvoiceWithBusiness);
 
       const updateSpy = vi.spyOn(prisma.invoice, "update");
 
@@ -185,7 +187,7 @@ describe("Security Audit & Remediation Verification", () => {
           paystackSecretKey: null,
           stripeSecretKey: null,
         },
-      } as any);
+      } as unknown as MockInvoiceWithBusiness);
 
       const origKey = process.env.PAYSTACK_SECRET_KEY;
       process.env.PAYSTACK_SECRET_KEY = "sk_test_mock_key";
@@ -202,7 +204,7 @@ describe("Security Audit & Remediation Verification", () => {
             metadata: { invoiceId: "inv-spoof-2" },
           },
         }),
-      } as any);
+      } as unknown as Response);
 
       const updateSpy = vi.spyOn(prisma.invoice, "update");
 
