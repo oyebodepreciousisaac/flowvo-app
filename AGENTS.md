@@ -32,3 +32,14 @@ Local skills in `.agents/skills/` (`oyebode-builder` and `oyebode-product-brand-
 - **Payment & tenant safety:** Enforce `businessId` scoping server-side, fail-closed webhook signature checks, and server-verified payment state transitions.
 - **Verify before claiming done:** State exact commands run and observed outcomes, or explicitly report what could not be verified and why.
 
+## 5. Ongoing Security Engineering Programme (Persistent Rules)
+
+All future sessions touching routes, authentication, permissions, payments, webhooks, uploads, cryptography, dependencies, or infrastructure **MUST**:
+
+1. Read `docs/SECURITY_AUDIT.md` and relevant records in `docs/security/` (`VULNERABILITY_REGISTER.md`, `SECURITY_ARCHITECTURE_AND_THREAT_MODEL.md`, `ASVS_CONTROL_MATRIX.md`, `SECURE_RELEASE_CHECKLIST.md`) alongside `docs/SETTLEVO_FULL_SECURITY_ASSESSMENT_PROMPT.md`.
+2. Assess security impact during planning before writing code; never rely solely on UI visibility, middleware paths, or unguessable internal CUIDs as authorization controls.
+3. Enforce server-side authentication, exact `businessId` tenant isolation, Zod schema validation, strict state-transition guards, SSRF/URL validation, and HTML output escaping across every protected or customer-facing path.
+4. Preserve payment integrity: verify webhook signatures fail-closed *before* DB lookups/parsing, execute settlement transitions atomically (`PAID` idempotency lock), and confirm return-URL redirects strictly via server-side gateway verification.
+5. Add failing-then-passing security regression tests for every security-sensitive change or remediation, review dependencies (`npm audit --omit=dev`), and keep `docs/security/` registers and threat models synchronized.
+6. Stop and obtain explicit owner approval before destructive DB actions, credential/key rotations, production environment changes, or out-of-scope active testing against live hosts.
+
