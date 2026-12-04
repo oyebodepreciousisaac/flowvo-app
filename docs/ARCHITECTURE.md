@@ -43,7 +43,8 @@ Settlevo avoids both rigid trades-only workflows and bloated enterprise CRM/POS 
 |  | Business Logic & API Route Handlers:                                               | |
 |  | * Category Presets (`business-presets.ts`) * Server Pricing + Split Deposits       | |
 |  | * Dual Payment Rails (Paystack / Stripe)   * Bank Transfer + Receipt Proof Upload  | |
-|  | * Resend Mail, WhatsApp & Web Push Alerts  * Weekly/Monthly Reports (`reports.ts`) | |
+|  | * Resend Mail, WhatsApp & Web Push Alerts  * Multi-Period Business Reports             | |
+|  |                                             * Weekly/Monthly/Quarterly/Yearly/Custom    | |
 |  +------------------------------------------------------------------------------------+ |
 +--------------|---------------------------------------------------------|----------------+
                | Prisma ORM Queries                                      | Webhooks

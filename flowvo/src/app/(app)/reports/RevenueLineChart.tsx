@@ -88,10 +88,10 @@ export function RevenueLineChart({ series, currency }: RevenueLineChartProps) {
       </div>
 
       {/* Responsive SVG Line Chart */}
-      <div className="w-full overflow-x-auto">
+      <div className="w-full">
         <svg
           viewBox={`0 0 ${width} ${height}`}
-          className="w-full min-w-[340px] h-auto select-none"
+          className="w-full h-auto select-none"
           role="img"
           aria-label="Revenue and quoted amounts line chart"
         >

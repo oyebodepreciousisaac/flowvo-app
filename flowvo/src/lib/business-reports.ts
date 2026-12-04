@@ -1,6 +1,6 @@
 import { convertCurrency, formatAmount } from "@/lib/currency";
 
-export type ReportPeriod = "weekly" | "monthly";
+export type ReportPeriod = "weekly" | "monthly" | "quarterly" | "yearly" | "custom";
 
 export interface ReportSeriesPoint {
   label: string;
@@ -73,7 +73,7 @@ export interface BusinessReportData {
 export interface ReportInputLead {
   id: string;
   serviceType: string;
-  createdAt: Date;
+  createdAt: Date | string;
 }
 
 export interface ReportInputQuote {
@@ -81,16 +81,16 @@ export interface ReportInputQuote {
   total: number;
   currency: string;
   status: string;
-  sentAt: Date | null;
-  acceptedAt: Date | null;
-  createdAt: Date;
+  sentAt: Date | string | null;
+  acceptedAt: Date | string | null;
+  createdAt: Date | string;
 }
 
 export interface ReportInputJob {
   id: string;
   status: string;
-  completedAt: Date | null;
-  createdAt: Date;
+  completedAt: Date | string | null;
+  createdAt: Date | string;
 }
 
 export interface ReportInputInvoice {
@@ -105,12 +105,16 @@ export interface ReportInputInvoice {
   status: string;
   paymentReference: string | null;
   gatewayPaymentId: string | null;
-  paidAt: Date | null;
-  createdAt: Date;
+  paidAt: Date | string | null;
+  createdAt: Date | string;
+}
+
+function toDate(value: Date | string): Date {
+  return value instanceof Date ? value : new Date(value);
 }
 
 function getInvoiceEffectiveDate(inv: ReportInputInvoice): Date {
-  return inv.paidAt || inv.createdAt;
+  return toDate(inv.paidAt || inv.createdAt);
 }
 
 function formatShortDayMonth(date: Date): string {
@@ -121,10 +125,18 @@ function formatShortMonth(date: Date): string {
   return new Intl.DateTimeFormat("en-GB", { month: "short", year: "2-digit" }).format(date);
 }
 
+function formatQuarterLabel(date: Date): string {
+  const q = Math.floor(date.getMonth() / 3) + 1;
+  const yy = String(date.getFullYear()).slice(-2);
+  return `Q${q} '${yy}`;
+}
+
 export function buildBusinessReport({
   period,
   targetCurrency,
   now = new Date(),
+  customStart,
+  customEnd,
   leads,
   quotes,
   jobs,
@@ -133,6 +145,8 @@ export function buildBusinessReport({
   period: ReportPeriod;
   targetCurrency: string;
   now?: Date;
+  customStart?: Date | string;
+  customEnd?: Date | string;
   leads: ReportInputLead[];
   quotes: ReportInputQuote[];
   jobs: ReportInputJob[];
@@ -157,36 +171,157 @@ export function buildBusinessReport({
   }
 
   const buckets: Bucket[] = [];
+  let selectedStart: Date;
+  let selectedEnd: Date;
+  let prevStart: Date;
+  let prevEnd: Date;
+  let currentPeriodLabel: string;
+  let previousPeriodLabel: string;
 
   if (period === "weekly") {
-    // 8 consecutive 7-day windows ending today
     for (let i = 7; i >= 0; i--) {
       const bucketEnd = new Date(endOfToday.getTime() - i * 7 * msDay);
       const bucketStart = new Date(bucketEnd.getTime() - 7 * msDay + 1);
       buckets.push({
-        label: i === 0 ? "This week" : i === 1 ? "Last week" : formatShortDayMonth(bucketStart),
+        label: i === 0 ? "This wk" : i === 1 ? "Last wk" : formatShortDayMonth(bucketStart),
         start: bucketStart,
         end: bucketEnd,
       });
     }
-  } else {
-    // 6 calendar months ending with current month
+    selectedStart = buckets[buckets.length - 1].start;
+    selectedEnd = buckets[buckets.length - 1].end;
+    prevStart = buckets[buckets.length - 2].start;
+    prevEnd = buckets[buckets.length - 2].end;
+    currentPeriodLabel = "This week";
+    previousPeriodLabel = "last week";
+  } else if (period === "monthly") {
     for (let i = 5; i >= 0; i--) {
       const monthDate = new Date(now.getFullYear(), now.getMonth() - i, 1);
       const start = new Date(monthDate.getFullYear(), monthDate.getMonth(), 1, 0, 0, 0, 0);
       const end = new Date(monthDate.getFullYear(), monthDate.getMonth() + 1, 0, 23, 59, 59, 999);
       buckets.push({
-        label: i === 0 ? "This month" : formatShortMonth(start),
+        label: i === 0 ? "This mo" : formatShortMonth(start),
         start,
         end,
       });
     }
+    selectedStart = buckets[buckets.length - 1].start;
+    selectedEnd = buckets[buckets.length - 1].end;
+    prevStart = buckets[buckets.length - 2].start;
+    prevEnd = buckets[buckets.length - 2].end;
+    currentPeriodLabel = "This month";
+    previousPeriodLabel = "last month";
+  } else if (period === "quarterly") {
+    const currentQ = Math.floor(now.getMonth() / 3);
+    for (let i = 3; i >= 0; i--) {
+      const targetQuarterIndex = now.getFullYear() * 4 + currentQ - i;
+      const year = Math.floor(targetQuarterIndex / 4);
+      const qIdx = ((targetQuarterIndex % 4) + 4) % 4;
+      const startMonth = qIdx * 3;
+      const start = new Date(year, startMonth, 1, 0, 0, 0, 0);
+      const end = new Date(year, startMonth + 3, 0, 23, 59, 59, 999);
+      buckets.push({
+        label: i === 0 ? "This Qtr" : formatQuarterLabel(start),
+        start,
+        end,
+      });
+    }
+    selectedStart = buckets[buckets.length - 1].start;
+    selectedEnd = buckets[buckets.length - 1].end;
+    prevStart = buckets[buckets.length - 2].start;
+    prevEnd = buckets[buckets.length - 2].end;
+    currentPeriodLabel = "This quarter";
+    previousPeriodLabel = "last quarter";
+  } else if (period === "yearly") {
+    for (let i = 3; i >= 0; i--) {
+      const year = now.getFullYear() - i;
+      const start = new Date(year, 0, 1, 0, 0, 0, 0);
+      const end = new Date(year, 11, 31, 23, 59, 59, 999);
+      buckets.push({
+        label: String(year),
+        start,
+        end,
+      });
+    }
+    selectedStart = buckets[buckets.length - 1].start;
+    selectedEnd = buckets[buckets.length - 1].end;
+    prevStart = buckets[buckets.length - 2].start;
+    prevEnd = buckets[buckets.length - 2].end;
+    currentPeriodLabel = String(now.getFullYear());
+    previousPeriodLabel = String(now.getFullYear() - 1);
+  } else {
+    // Custom date range (defaults to last 30 days if omitted)
+    const defaultStart = new Date(endOfToday.getTime() - 29 * msDay);
+    const rawStart = customStart ? toDate(customStart) : defaultStart;
+    const rawEnd = customEnd ? toDate(customEnd) : endOfToday;
+
+    const sDate = Number.isNaN(rawStart.getTime()) ? defaultStart : rawStart;
+    const eDate = Number.isNaN(rawEnd.getTime()) ? endOfToday : rawEnd;
+
+    const orderedStart = sDate <= eDate ? sDate : eDate;
+    const orderedEnd = sDate <= eDate ? eDate : sDate;
+
+    selectedStart = new Date(
+      orderedStart.getFullYear(),
+      orderedStart.getMonth(),
+      orderedStart.getDate(),
+      0,
+      0,
+      0,
+      0
+    );
+    selectedEnd = new Date(
+      orderedEnd.getFullYear(),
+      orderedEnd.getMonth(),
+      orderedEnd.getDate(),
+      23,
+      59,
+      59,
+      999
+    );
+
+    const spanMs = Math.max(msDay, selectedEnd.getTime() - selectedStart.getTime() + 1);
+    prevEnd = new Date(selectedStart.getTime() - 1);
+    prevStart = new Date(selectedStart.getTime() - spanMs);
+
+    const totalDays = Math.max(1, Math.round(spanMs / msDay));
+    const bucketCount = Math.min(7, totalDays);
+    const stepMs = spanMs / bucketCount;
+
+    for (let i = 0; i < bucketCount; i++) {
+      const bStart = new Date(selectedStart.getTime() + Math.floor(i * stepMs));
+      const bEnd =
+        i === bucketCount - 1
+          ? selectedEnd
+          : new Date(selectedStart.getTime() + Math.floor((i + 1) * stepMs) - 1);
+      buckets.push({
+        label: formatShortDayMonth(bStart),
+        start: bStart,
+        end: bEnd,
+      });
+    }
+
+    currentPeriodLabel = `${formatShortDayMonth(selectedStart)} – ${formatShortDayMonth(selectedEnd)}`;
+    previousPeriodLabel = "prior period";
   }
 
-  const currentBucket = buckets[buckets.length - 1];
-  const previousBucket = buckets[buckets.length - 2];
-
   const paidInvoices = invoices.filter((i) => i.status === "PAID");
+  const isCustom = period === "custom";
+
+  const scopedPaidInvoices = isCustom
+    ? paidInvoices.filter((inv) => {
+        const dt = getInvoiceEffectiveDate(inv);
+        return dt >= selectedStart && dt <= selectedEnd;
+      })
+    : paidInvoices;
+
+  const scopedInvoicesForCsv = isCustom
+    ? invoices.filter((inv) => {
+        const dt = getInvoiceEffectiveDate(inv);
+        return dt >= selectedStart && dt <= selectedEnd;
+      })
+    : invoices;
+
   const waitingInvoices = invoices.filter(
     (i) => i.status === "DRAFT" || i.status === "SENT" || i.status === "OVERDUE"
   );
@@ -206,7 +341,7 @@ export function buildBusinessReport({
     let quotedAmount = 0;
     for (const q of quotes) {
       if (q.status === "DECLINED" || q.status === "DRAFT") continue;
-      const dt = q.sentAt || q.createdAt;
+      const dt = toDate(q.sentAt || q.createdAt);
       if (dt >= bucket.start && dt <= bucket.end) {
         quotedAmount += convertCurrency(q.total, q.currency, currency);
       }
@@ -222,8 +357,21 @@ export function buildBusinessReport({
     };
   });
 
-  const currentCollected = series[series.length - 1]?.paidAmount ?? 0;
-  const previousCollected = series[series.length - 2]?.paidAmount ?? 0;
+  const currentCollected = paidInvoices.reduce((sum, inv) => {
+    const dt = getInvoiceEffectiveDate(inv);
+    if (dt >= selectedStart && dt <= selectedEnd) {
+      return sum + convertCurrency(inv.total, inv.currency, currency);
+    }
+    return sum;
+  }, 0);
+
+  const previousCollected = paidInvoices.reduce((sum, inv) => {
+    const dt = getInvoiceEffectiveDate(inv);
+    if (dt >= prevStart && dt <= prevEnd) {
+      return sum + convertCurrency(inv.total, inv.currency, currency);
+    }
+    return sum;
+  }, 0);
 
   let collectedChangePct: number | null = null;
   if (previousCollected > 0) {
@@ -247,15 +395,25 @@ export function buildBusinessReport({
     0
   );
 
-  const currentRequestsCount = leads.filter(
-    (l) => l.createdAt >= currentBucket.start && l.createdAt <= currentBucket.end
-  ).length;
-  const previousRequestsCount = leads.filter(
-    (l) => l.createdAt >= previousBucket.start && l.createdAt <= previousBucket.end
-  ).length;
+  const currentRequestsCount = leads.filter((l) => {
+    const dt = toDate(l.createdAt);
+    return dt >= selectedStart && dt <= selectedEnd;
+  }).length;
 
-  const sentOrDecidedQuotes = quotes.filter((q) => q.status !== "DRAFT");
-  const acceptedQuotes = quotes.filter((q) => q.status === "ACCEPTED");
+  const previousRequestsCount = leads.filter((l) => {
+    const dt = toDate(l.createdAt);
+    return dt >= prevStart && dt <= prevEnd;
+  }).length;
+
+  const scopedQuotes = isCustom
+    ? quotes.filter((q) => {
+        const dt = toDate(q.sentAt || q.createdAt);
+        return dt >= selectedStart && dt <= selectedEnd;
+      })
+    : quotes;
+
+  const sentOrDecidedQuotes = scopedQuotes.filter((q) => q.status !== "DRAFT");
+  const acceptedQuotes = scopedQuotes.filter((q) => q.status === "ACCEPTED");
   const quoteAcceptanceRate =
     sentOrDecidedQuotes.length > 0
       ? Math.round((acceptedQuotes.length / sentOrDecidedQuotes.length) * 100)
@@ -263,8 +421,8 @@ export function buildBusinessReport({
 
   const completedWorkCount = jobs.filter((j) => {
     if (j.status !== "COMPLETE") return false;
-    const dt = j.completedAt || j.createdAt;
-    return dt >= currentBucket.start && dt <= currentBucket.end;
+    const dt = toDate(j.completedAt || j.createdAt);
+    return dt >= selectedStart && dt <= selectedEnd;
   }).length;
 
   let onlinePaidAmount = 0;
@@ -272,7 +430,7 @@ export function buildBusinessReport({
   let manualPaidAmount = 0;
   let manualPaidCount = 0;
 
-  for (const inv of paidInvoices) {
+  for (const inv of scopedPaidInvoices) {
     const converted = convertCurrency(inv.total, inv.currency, currency);
     if (inv.gatewayPaymentId || inv.paymentReference) {
       onlinePaidAmount += converted;
@@ -283,9 +441,8 @@ export function buildBusinessReport({
     }
   }
 
-  // Top services from paid invoices' line items
   const serviceTotals = new Map<string, { count: number; revenueAmount: number }>();
-  for (const inv of paidInvoices) {
+  for (const inv of scopedPaidInvoices) {
     let parsedItems: Array<{ description?: string; quantity?: number; lineTotalPence?: number }> = [];
     try {
       parsedItems = JSON.parse(inv.lineItems);
@@ -298,8 +455,9 @@ export function buildBusinessReport({
     for (const item of parsedItems) {
       const rawName = (item.description || "").trim();
       if (!rawName) continue;
-      // Strip split-prefix if present for cleaner grouping
-      const cleanedName = rawName.replace(/^(Upfront Deposit|Final Balance)\s*\([^)]*\)\s*[—-]\s*/i, "").trim() || rawName;
+      const cleanedName =
+        rawName.replace(/^(Upfront Deposit|Final Balance)\s*\([^)]*\)\s*[—-]\s*/i, "").trim() ||
+        rawName;
       const itemConverted = convertCurrency(
         Number(item.lineTotalPence) || 0,
         inv.currency,
@@ -325,16 +483,19 @@ export function buildBusinessReport({
   const totalBilled = allTimeCollected + waitingAmount;
   const collectionRatePct =
     totalBilled > 0 ? Math.round((allTimeCollected / totalBilled) * 100) : 0;
-  const paidInvoiceCount = paidInvoices.length;
+  const paidInvoiceCount = scopedPaidInvoices.length;
+  const paidSumForAvg = scopedPaidInvoices.reduce(
+    (sum, inv) => sum + convertCurrency(inv.total, inv.currency, currency),
+    0
+  );
   const averageSaleAmount =
-    paidInvoiceCount > 0 ? Math.round(allTimeCollected / paidInvoiceCount) : 0;
+    paidInvoiceCount > 0 ? Math.round(paidSumForAvg / paidInvoiceCount) : 0;
 
-  // Repeat & Top Paying Customers
   const customerMap = new Map<
     string,
     { name: string; email: string; paidCount: number; revenueAmount: number }
   >();
-  for (const inv of paidInvoices) {
+  for (const inv of scopedPaidInvoices) {
     const key = (inv.customerEmail || inv.customerName).trim().toLowerCase();
     if (!key) continue;
     const prev = customerMap.get(key) ?? {
@@ -359,7 +520,7 @@ export function buildBusinessReport({
       revenueFormatted: formatAmount(c.revenueAmount, currency),
     }));
 
-  const csvRows: ReportCsvRow[] = invoices.slice(0, 200).map((inv) => ({
+  const csvRows: ReportCsvRow[] = scopedInvoicesForCsv.slice(0, 200).map((inv) => ({
     invoiceNumber: inv.invoiceNumber,
     customerName: inv.customerName,
     paymentPhase: inv.paymentPhase || "FULL",
@@ -372,8 +533,8 @@ export function buildBusinessReport({
   return {
     period,
     currency,
-    currentPeriodLabel: currentBucket.label,
-    previousPeriodLabel: previousBucket.label,
+    currentPeriodLabel,
+    previousPeriodLabel,
     currentCollected,
     previousCollected,
     collectedChangePct,

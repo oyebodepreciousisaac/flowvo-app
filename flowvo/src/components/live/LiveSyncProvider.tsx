@@ -192,15 +192,20 @@ export function LiveSyncProvider({
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-16 md:bottom-6 right-6 z-50 flex items-center gap-3 px-4 py-3 bg-[var(--color-text)] text-white rounded-xl shadow-lg border border-[var(--color-primary)] transition-all animate-bounce-short"
+          className="fixed bottom-20 md:bottom-6 left-3 right-3 sm:left-auto sm:right-6 sm:max-w-sm z-50 flex items-center justify-between gap-3 px-4 py-3 bg-[var(--color-surface)] text-[var(--color-text)] rounded-xl shadow-xl border border-[var(--color-primary)]/40 transition-all animate-bounce-short"
         >
-          <div className="w-6 h-6 rounded-full bg-[var(--color-primary)] flex items-center justify-center text-white shrink-0">
-            <Zap className="w-3.5 h-3.5 fill-current" />
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-6 h-6 rounded-full bg-[var(--color-primary)] flex items-center justify-center text-white shrink-0">
+              <Zap className="w-3.5 h-3.5 fill-current" />
+            </div>
+            <span className="text-xs sm:text-sm font-semibold text-[var(--color-text)] truncate">
+              {notification}
+            </span>
           </div>
-          <span className="text-sm font-medium pr-1">{notification}</span>
           <button
+            type="button"
             onClick={clearNotification}
-            className="p-1 rounded-md text-white/70 hover:text-white hover:bg-white/10 transition-colors"
+            className="p-1 rounded-md text-[var(--color-text-muted)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-muted)] transition-colors shrink-0 cursor-pointer"
             aria-label="Dismiss notification"
           >
             <X className="w-4 h-4" />
