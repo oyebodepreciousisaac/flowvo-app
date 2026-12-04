@@ -1,7 +1,7 @@
 # Settlevo (Flowvo) — Security Architecture & OWASP Review
 
 > **Application Root:** `flowvo/`  
-> **Regression Verification:** Verified via `security-remediation.test.ts` (15 tests), `slice-d-security.test.ts` (9 tests), and full suite (`13 files, 90 tests passing`)
+> **Regression Verification:** Verified via `security-remediation.test.ts` (15 tests), `slice-d-security.test.ts` (9 tests), `platform-admin.test.ts` (5 tests), and full suite (`14 files, 95 tests passing`)
 
 ---
 
@@ -12,6 +12,7 @@
 | **Password Hashing** | `bcrypt` cost factor 12 + dummy hash mitigation on missing emails | `flowvo/src/lib/auth.ts`, `flowvo/src/app/api/auth/login/route.ts` |
 | **Sessions** | 256-bit cryptographic tokens; `httpOnly`, `sameSite: "lax"`, `secure` in production | `flowvo/src/lib/auth.ts` |
 | **Multi-Tenant Isolation** | Server-side `businessId: session.user.businessId` scoping on every authenticated query & mutation | All authenticated API routes under `flowvo/src/app/api/` |
+| **Platform Owner Console** | Fail-closed `PLATFORM_ADMIN_EMAILS` constant-time SHA-256 check guarding `/admin`; excludes all secret keys and credentials from queries | `flowvo/src/lib/platform-admin.ts`, `flowvo/src/app/(app)/admin/page.tsx` |
 | **Encryption at Rest** | AES-256-GCM encryption for `paymentDetails` and gateway secret keys; throws in production if `FIELD_ENCRYPTION_KEY` is missing | `flowvo/src/lib/security.ts` |
 | **CSRF / Same-Origin** | `isSameOrigin(request)` validation on authenticated mutations | `flowvo/src/lib/security.ts` |
 | **Webhook Verification** | Fail-closed HMAC-SHA512 (`x-paystack-signature`) for Paystack, Stripe signature validation, and Resend secret check | `flowvo/src/app/api/webhooks/*` |

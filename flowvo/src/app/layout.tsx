@@ -72,10 +72,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <meta name="theme-color" content="#0D5C4E" />
       </head>
       <body>
-        {/* Anti-flash theme script — placed in body so Next.js hoists beforeInteractive without React <head> script warning */}
+        {/* Theme & install prompt bootstrapper (afterInteractive avoids React 19 JSX <script> errors on fallback renders) */}
         <Script
           id="flowvo-theme-anti-flash"
-          strategy="beforeInteractive"
+          strategy="afterInteractive"
           dangerouslySetInnerHTML={{ __html: themeScript }}
         />
         <PWARegister />

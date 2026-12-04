@@ -1,7 +1,13 @@
 import bcrypt from "bcryptjs";
 import crypto from "crypto";
+import { cache } from "react";
 import { cookies } from "next/headers";
 import { prisma } from "./prisma";
+
+const withRequestCache =
+  typeof cache === "function"
+    ? cache
+    : <T extends (...args: never[]) => unknown>(fn: T): T => fn;
 
 const SESSION_COOKIE_NAME = "flowvo_session";
 const SESSION_MAX_AGE_DAYS = 30;
@@ -45,7 +51,12 @@ export async function createSession(userId: string): Promise<string> {
   return sessionToken;
 }
 
-export async function getCurrentSession() {
+/**
+ * Per-request deduplicated session resolver. Wrapping with React's cache()
+ * prevents duplicate DB hits when generateMetadata, AppLayout, and the Page
+ * each call getCurrentSession() during a single SSR request.
+ */
+export const getCurrentSession = withRequestCache(async function getCurrentSession() {
   const cookieStore = await cookies();
   const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
 
@@ -75,7 +86,7 @@ export async function getCurrentSession() {
   }
 
   return session;
-}
+});
 
 export async function destroySession(): Promise<void> {
   const cookieStore = await cookies();

@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { getCurrentSession } from "@/lib/auth";
+import { isPlatformAdminEmail } from "@/lib/platform-admin";
 import { AppShell } from "@/components/layout/AppShell";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
@@ -8,6 +9,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   if (!session) {
     redirect("/login");
   }
+
+  const isPlatformAdmin = isPlatformAdminEmail(session.user.email);
 
   const user = {
     email: session.user.email,
@@ -22,5 +25,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       : null,
   };
 
-  return <AppShell user={user}>{children}</AppShell>;
+  return (
+    <AppShell user={user} isPlatformAdmin={isPlatformAdmin}>
+      {children}
+    </AppShell>
+  );
 }

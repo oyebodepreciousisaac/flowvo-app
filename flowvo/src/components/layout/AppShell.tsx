@@ -10,6 +10,7 @@ import {
   Briefcase,
   Receipt,
   Settings,
+  ShieldCheck,
   LogOut,
   Smartphone,
 } from "lucide-react";
@@ -23,6 +24,7 @@ import { isPwaInstalled, triggerNativeInstall } from "@/lib/pwa";
 
 interface AppShellProps {
   children: React.ReactNode;
+  isPlatformAdmin?: boolean;
   user?: {
     email: string;
     name?: string | null;
@@ -40,7 +42,7 @@ function subscribeInstallEvent(callback: () => void) {
   return () => window.removeEventListener("settlevo:pwa-installed", callback);
 }
 
-export function AppShell({ children, user }: AppShellProps) {
+export function AppShell({ children, user, isPlatformAdmin = false }: AppShellProps) {
   const pathname = usePathname();
   const installed = useSyncExternalStore(
     subscribeInstallEvent,
@@ -61,6 +63,7 @@ export function AppShell({ children, user }: AppShellProps) {
     { href: "/jobs", label: workLabel, icon: Briefcase },
     { href: "/invoices", label: "Invoices", icon: Receipt },
     { href: "/settings", label: "Settings", icon: Settings },
+    ...(isPlatformAdmin ? [{ href: "/admin", label: "Platform Admin", icon: ShieldCheck }] : []),
   ];
 
   const handleInstallClick = async () => {
@@ -201,6 +204,20 @@ export function AppShell({ children, user }: AppShellProps) {
               )}
               <NotificationBell />
               <ThemeToggle />
+              {isPlatformAdmin && (
+                <Link
+                  href="/admin"
+                  className={`p-2 rounded-full transition-colors cursor-pointer ${
+                    pathname === "/admin"
+                      ? "bg-[var(--color-primary-subtle)] text-[var(--color-primary)]"
+                      : "text-[var(--color-text-secondary)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-muted)]"
+                  }`}
+                  title="Platform Admin"
+                  aria-label="Platform Admin"
+                >
+                  <ShieldCheck className="w-4 h-4" />
+                </Link>
+              )}
               <Link
                 href="/settings"
                 className={`p-2 rounded-full transition-colors cursor-pointer ${

@@ -52,10 +52,20 @@ Ensure active accounts / credentials for:
 | `RESEND_WEBHOOK_SECRET` | Optional | Secret for `/api/webhooks/resend` verification | Configured in Resend webhook dashboard |
 | `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | Optional | Cloudflare Turnstile site key for enquiry anti-bot | `0x...` |
 | `TURNSTILE_SECRET_KEY` | Optional | Cloudflare Turnstile server verification secret | `0x...` |
+| `PLATFORM_ADMIN_EMAILS` | Optional | Comma-separated owner emails allowed to access `/admin` | Fail-closed when empty/unset |
+| `PRISMA_LOG_QUERIES` | Optional | Enable verbose SQL query logs in development (`"true"`) | Defaults off to reduce dev terminal noise |
 
 ---
 
-## 4. Webhook & Cron Configuration
+## 4. Database Inspection & Platform Admin
+
+- **Neon Cloud Console:** Open [console.neon.tech](https://console.neon.tech), choose your Settlevo project, and use **Tables** or **SQL Editor** to inspect live rows.
+- **Local Prisma Studio:** Run `cd flowvo && npx prisma studio` to browse records visually at `http://localhost:5555`.
+- **In-App Owner Console (`/admin`):** Set `PLATFORM_ADMIN_EMAILS="your-owner@email.com"` in `.env` (local) and Vercel Project Environment Variables (production) so the owner account sees **Platform Admin** (`/admin`) with cross-business revenue, user counts, and system events. Other tenant accounts remain strictly isolated and are redirected to `/dashboard`.
+
+---
+
+## 5. Webhook & Cron Configuration
 
 ### Webhooks
 - **Paystack:** `https://<your-domain>/api/webhooks/paystack` (signed via `x-paystack-signature`).
@@ -63,8 +73,8 @@ Ensure active accounts / credentials for:
 - **Resend:** `https://<your-domain>/api/webhooks/resend` (`email.bounced`).
 
 ### Scheduled Crons (`flowvo/vercel.json`)
-- `/api/cron/quote-followup` (`0 9 * * *`)
+- `/api/cron/quote-followup` (`0 7 * * *`)
 - `/api/cron/invoice-overdue` (`0 8 * * *`)
-- `/api/cron/review-reminder` (`0 10 * * *`)
+- `/api/cron/review-reminder` (`0 9 * * *`)
 
 Requests must pass `Authorization: Bearer <CRON_SECRET>`.

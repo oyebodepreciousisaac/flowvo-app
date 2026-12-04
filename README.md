@@ -41,7 +41,7 @@ Request Capture (Public Link or Manual Entry)
 | **Database & ORM** | PostgreSQL (Neon Serverless) & Prisma ORM 5 |
 | **Payments** | Paystack & Stripe |
 | **Email** | Resend (`nodemailer` fallback in simulation/SMTP) |
-| **Testing** | Vitest (`13 test files, 90 passing tests`) |
+| **Testing** | Vitest (`14 test files, 95 passing tests`) |
 
 ---
 
@@ -64,7 +64,7 @@ Open `http://localhost:3000`.
 
 ```bash
 cd flowvo
-npm test        # Run all 13 Vitest suites (90 tests)
+npm test        # Run all 14 Vitest suites (95 tests)
 npm run build   # TypeScript + production Next.js build
 npm run lint    # ESLint checks
 ```

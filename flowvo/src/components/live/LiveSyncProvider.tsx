@@ -13,7 +13,7 @@ interface LiveSyncProviderProps {
 
 export function LiveSyncProvider({
   children,
-  pollIntervalMs = 3500,
+  pollIntervalMs = 15000,
 }: LiveSyncProviderProps) {
   const router = useRouter();
   const [isLive, setIsLive] = useState(true);
@@ -23,6 +23,7 @@ export function LiveSyncProvider({
 
   const lastFingerprintRef = useRef<string | null>(null);
   const isPollingRef = useRef(false);
+  const lastFetchAtRef = useRef(0);
   const dismissTimerRef = useRef<NodeJS.Timeout | null>(null);
 
   const showNotification = useCallback((message: string) => {
@@ -43,9 +44,15 @@ export function LiveSyncProvider({
   }, []);
 
   const performSync = useCallback(
-    async (reason?: string) => {
+    async (reason?: string, force = false) => {
       if (isPollingRef.current) return;
+      const now = Date.now();
+      if (!force && now - lastFetchAtRef.current < 4000) {
+        return;
+      }
+
       isPollingRef.current = true;
+      lastFetchAtRef.current = now;
       setIsSyncing(true);
 
       try {
@@ -99,7 +106,7 @@ export function LiveSyncProvider({
   );
 
   const triggerManualSync = useCallback(async () => {
-    await performSync("⚡ Manual sync completed.");
+    await performSync("⚡ Manual sync completed.", true);
     router.refresh();
   }, [performSync, router]);
 
@@ -107,16 +114,16 @@ export function LiveSyncProvider({
   useEffect(() => {
     const unsubscribe = subscribeToLiveEvents((event) => {
       if (event.type === "LEAD_CREATED") {
-        performSync("⚡ New enquiry received from customer!");
+        performSync("⚡ New enquiry received from customer!", true);
         router.refresh();
       } else if (event.type === "QUOTE_ACCEPTED") {
-        performSync("⚡ Customer accepted quote!");
+        performSync("⚡ Customer accepted quote!", true);
         router.refresh();
       } else if (event.type === "QUOTE_DECLINED") {
-        performSync("⚡ Customer declined quote.");
+        performSync("⚡ Customer declined quote.", true);
         router.refresh();
       } else {
-        performSync("⚡ Live update received.");
+        performSync("⚡ Live update received.", true);
         router.refresh();
       }
     });
@@ -128,10 +135,12 @@ export function LiveSyncProvider({
 
   // 2. Background polling and focus/visibility listeners
   useEffect(() => {
-    // Initial fetch on mount via async task
+    // Delay initial poll slightly so it never races initial SSR hydration DB queries
     const initialTimer = setTimeout(() => {
-      performSync();
-    }, 100);
+      if (typeof document === "undefined" || !document.hidden) {
+        performSync();
+      }
+    }, 1500);
 
     const interval = setInterval(() => {
       if (typeof document !== "undefined" && !document.hidden) {
@@ -146,7 +155,9 @@ export function LiveSyncProvider({
     };
 
     const handleFocus = () => {
-      performSync();
+      if (typeof document === "undefined" || !document.hidden) {
+        performSync();
+      }
     };
 
     window.addEventListener("visibilitychange", handleVisibilityChange);

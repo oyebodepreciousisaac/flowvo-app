@@ -72,5 +72,7 @@ Settlevo avoids both rigid trades-only workflows and bloated enterprise CRM/POS 
 ## 4. Multi-Tenant Security & PWA Architecture
 
 - **Tenant Scoping:** Every tenant record is foreign-keyed to `businessId` (`where: { id, businessId: session.user.businessId }`).
+- **Fail-Closed Platform Owner Console (`/admin`):** Platform-wide telemetry (total businesses, users, multi-currency paid/unpaid invoice volume, recent events) is restricted exclusively to email addresses matching `PLATFORM_ADMIN_EMAILS` via constant-time SHA-256 comparison (`src/lib/platform-admin.ts`). Unset or non-matching sessions redirect immediately to `/dashboard`.
+- **Request & Connection Pool Efficiency:** `getCurrentSession()` (`src/lib/auth.ts`) is deduplicated per SSR request with React `cache()`, and `LiveSyncProvider` polls `/api/live/status` on a 15-second cadence with visibility throttling while retaining sub-second cross-tab `BroadcastChannel` updates.
 - **Encryption & Verification:** Bank details and gateway secret keys are encrypted at rest with **AES-256-GCM** (`src/lib/security.ts`). Paystack, Stripe, and Resend webhooks fail closed when signatures or secrets are missing.
 - **PWA / Android WebAPK Installability:** `src/lib/public-paths.ts` ensures `/`, `/manifest.json`, `/sw.js`, `/offline.html`, and `/icons/*` serve HTTP 200 without auth redirects, and `next.config.ts` serves `manifest.json` with `application/manifest+json` so Chromium/Samsung Android browsers can trigger real WebAPK installation (`MobileInstallPrompt` + `triggerNativeInstall()`).
