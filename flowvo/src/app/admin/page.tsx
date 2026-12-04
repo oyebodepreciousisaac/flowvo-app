@@ -50,12 +50,11 @@ function formatDateShort(date: Date): string {
 }
 
 export default async function PlatformAdminPage() {
-  const [adminSession, tenantSession] = await Promise.all([
-    getPlatformAdminSession(),
-    getCurrentSession(),
-  ]);
-
+  const adminSession = await getPlatformAdminSession();
   const authorizedViaAdminLogin = Boolean(adminSession?.username);
+
+  // Only query workspace session if not already authenticated via standalone admin cookie
+  const tenantSession = authorizedViaAdminLogin ? null : await getCurrentSession();
   const authorizedViaOwnerEmail = Boolean(
     tenantSession && isPlatformAdminEmail(tenantSession.user.email)
   );
@@ -68,76 +67,76 @@ export default async function PlatformAdminPage() {
     ? `admin:${adminSession.username}`
     : tenantSession?.user.email ?? "owner";
 
-  const [
-    businesses,
-    totalUsers,
-    totalLeads,
-    totalQuotes,
-    totalJobs,
-    invoiceAggregates,
-    recentActivities,
-  ] = await Promise.all([
-    prisma.business.findMany({
-      orderBy: { createdAt: "desc" },
-      select: {
-        id: true,
-        name: true,
-        slug: true,
-        email: true,
-        country: true,
-        currency: true,
-        businessCategory: true,
-        workLabel: true,
-        paymentGateway: true,
-        paymentsEnabled: true,
-        createdAt: true,
-        users: {
-          take: 1,
-          orderBy: { createdAt: "asc" },
-          select: {
-            email: true,
-            name: true,
-          },
-        },
-        _count: {
-          select: {
-            users: true,
-            leads: true,
-            quotes: true,
-            jobs: true,
-            invoices: true,
-          },
+  // Execute only 3 lean queries sequentially so the connection pool is never saturated on load
+  const businesses = await prisma.business.findMany({
+    orderBy: { createdAt: "desc" },
+    select: {
+      id: true,
+      name: true,
+      slug: true,
+      email: true,
+      country: true,
+      currency: true,
+      businessCategory: true,
+      workLabel: true,
+      paymentGateway: true,
+      paymentsEnabled: true,
+      createdAt: true,
+      users: {
+        take: 1,
+        orderBy: { createdAt: "asc" },
+        select: {
+          email: true,
+          name: true,
         },
       },
-    }),
-    prisma.user.count(),
-    prisma.lead.count(),
-    prisma.quote.count(),
-    prisma.job.count(),
-    prisma.invoice.groupBy({
-      by: ["businessId", "status", "currency"],
-      _sum: { total: true },
-      _count: { _all: true },
-    }),
-    prisma.activityLog.findMany({
-      where: { notificationDismissed: false },
-      orderBy: { occurredAt: "desc" },
-      take: 20,
-      select: {
-        id: true,
-        eventType: true,
-        entityType: true,
-        detail: true,
-        occurredAt: true,
-        business: {
-          select: {
-            name: true,
-            slug: true,
-          },
+      _count: {
+        select: {
+          users: true,
+          leads: true,
+          quotes: true,
+          jobs: true,
+          invoices: true,
         },
       },
-    }),
-  ]);
+    },
+  });
+
+  const invoiceAggregates = await prisma.invoice.groupBy({
+    by: ["businessId", "status", "currency"],
+    _sum: { total: true },
+    _count: { _all: true },
+  });
+
+  const recentActivities = await prisma.activityLog.findMany({
+    where: { notificationDismissed: false },
+    orderBy: { occurredAt: "desc" },
+    take: 20,
+    select: {
+      id: true,
+      eventType: true,
+      entityType: true,
+      detail: true,
+      occurredAt: true,
+      business: {
+        select: {
+          name: true,
+          slug: true,
+        },
+      },
+    },
+  });
+
+  let totalUsers = 0;
+  let totalLeads = 0;
+  let totalQuotes = 0;
+  let totalJobs = 0;
+  for (const biz of businesses) {
+    totalUsers += biz._count.users;
+    totalLeads += biz._count.leads;
+    totalQuotes += biz._count.quotes;
+    totalJobs += biz._count.jobs;
+  }
 
   const paidItems: Array<{ total: number; currency: string }> = [];
   const unpaidItems: Array<{ total: number; currency: string }> = [];
