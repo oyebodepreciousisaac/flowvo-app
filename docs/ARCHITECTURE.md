@@ -30,7 +30,7 @@ Settlevo avoids both rigid trades-only workflows and bloated enterprise CRM/POS 
 |  | Landing & Public Link  |  | Customer Portals       |  | Operator Workspace (PWA)  |  |
 |  | /  |  /enquiry/[slug]  |  | /q/[token]             |  | Dashboard, Requests,      |  |
 |  |                        |  | /invoices/view/[id]    |  | Quotes, Work, Invoices,   |  |
-|  +-----------+------------+  | /invoices/[id]/print   |  | Compartmentalized Settings|  |
+|  +-----------+------------+  | /invoices/[id]/print   |  | Reports, Settings         |  |
 |              |               +-----------+------------+  +-------------+-------------+  |
 +--------------|---------------------------|-----------------------------|----------------+
                | HTTPS                     | HTTPS                       | HTTPS
@@ -41,9 +41,9 @@ Settlevo avoids both rigid trades-only workflows and bloated enterprise CRM/POS 
 |  | Security Headers (CSP, X-Frame-Options), Auth Cookie Guard, Public Asset 200 OK    | |
 |  +------------------------------------------------------------------------------------+ |
 |  | Business Logic & API Route Handlers:                                               | |
-|  | * Category Presets (`business-presets.ts`) * Server Pricing (`quote-pricing.ts`)   | |
+|  | * Category Presets (`business-presets.ts`) * Server Pricing + Split Deposits       | |
 |  | * Dual Payment Rails (Paystack / Stripe)   * Bank Transfer + Receipt Proof Upload  | |
-|  | * Resend Transactional Mail + WhatsApp URLs* Authenticated Cron Workers            | |
+|  | * Resend Mail, WhatsApp & Web Push Alerts  * Weekly/Monthly Reports (`reports.ts`) | |
 |  +------------------------------------------------------------------------------------+ |
 +--------------|---------------------------------------------------------|----------------+
                | Prisma ORM Queries                                      | Webhooks

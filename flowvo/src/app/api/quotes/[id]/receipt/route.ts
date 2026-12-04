@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { formatAmount } from "@/lib/currency";
 import { broadcastLiveEvent } from "@/lib/live-channel";
 import { rateLimit, getClientIp } from "@/lib/security";
+import { sendPushNotificationToBusiness } from "@/lib/web-push";
 
 const RECEIPT_LIMIT = 10;
 const RECEIPT_WINDOW_MS = 60 * 60 * 1000;
@@ -159,6 +160,13 @@ export async function POST(
   } catch {
     // Non-fatal
   }
+
+  void sendPushNotificationToBusiness(quote.businessId, {
+    title: `Transfer Proof Uploaded: ${receiptDetailObj.senderName}`,
+    body: `${totalFormatted} via ${receiptDetailObj.bankName}`,
+    url: invoice ? `/invoices/${invoice.id}` : `/quotes/${quote.id}`,
+    tag: `receipt-${quote.id}`,
+  });
 
   return NextResponse.json({
     ok: true,

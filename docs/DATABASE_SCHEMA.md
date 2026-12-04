@@ -102,7 +102,7 @@ Invoices auto-created on acceptance (`ON_ACCEPT` -> `FULL`, `SPLIT` -> `DEPOSIT`
 
 ### 2.7 `ReviewRequest` & `ActivityLog`
 - `ReviewRequest`: `id`, `invoiceId`, `jobId?`, `businessId`, `customerName`, `customerEmail`, `status` (`PENDING` | `SENT` | `REMINDER_SENT`), `sentAt?`, `reminderSentAt?`, `unsubscribeToken` (`@unique`), `unsubscribedAt?`.
-- `ActivityLog`: `id`, `businessId`, `leadId?`, `jobId?`, `quoteId?`, `invoiceId?`, `entityType`, `entityId`, `eventType`, `status`, `detail?`, `occurredAt`.
+- `ActivityLog`: `id`, `businessId`, `leadId?`, `jobId?`, `quoteId?`, `invoiceId?`, `entityType`, `entityId`, `eventType`, `status`, `detail?`, `notificationRead` (`@default(false)`), `notificationDismissed` (`@default(false)`), `occurredAt`.
 
 ---
 
@@ -113,4 +113,4 @@ Invoices auto-created on acceptance (`ON_ACCEPT` -> `FULL`, `SPLIT` -> `DEPOSIT`
 - `Job`: `@@index([businessId, status, scheduledDate])`
 - `Invoice`: `@@index([businessId, status, dueDate])` and `@@index([paymentReference])`
 - `ReviewRequest`: `@@index([businessId, status, sentAt])`
-- `ActivityLog`: `@@index([businessId, occurredAt])`
+- `ActivityLog`: `@@index([businessId, occurredAt])` and `@@index([businessId, notificationDismissed, occurredAt])`

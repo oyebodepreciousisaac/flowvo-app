@@ -1,8 +1,8 @@
 # Settlevo — Automated Testing Suite & QA Test Matrix
 
 > **Testing Framework:** Vitest v2.1.9  
-> **Latest Full Verification Run (`cd flowvo && npm test`):** **14 Test Files Passing | 98 of 98 Automated Tests Passing**  
-> **Execution Duration:** ~99.8s (sequential files against live Neon PostgreSQL for integration slices)
+> **Latest Full Verification Run (`cd flowvo && npm test`):** **16 Test Files Passing | 103 of 103 Automated Tests Passing**  
+> **Execution Duration:** ~143.7s (sequential files against live Neon PostgreSQL for integration slices)
 
 ---
 
@@ -30,9 +30,11 @@
 | `slice2.test.ts` | Inbound Lead Intake | 4 | **PASS** | Honeypot checks, lead creation, activity logs |
 | `slice4.test.ts` | Job Execution & Invoicing | 4 | **PASS** | Status transitions, sequential invoice numbering (`INV-XXX`) |
 | `slice5.test.ts` | Invoice Lifecycle & Crons | 4 | **PASS** | Overdue invoice cron runner, Resend bounce webhook |
+| `notifications.test.ts` | Notifications & Web Push | 3 | **PASS** | Plain-English formatting, persistent delete, tenant isolation, push JSON validation |
+| `reports.test.ts` | Weekly & Monthly Reports | 2 | **PASS** | Revenue series, collection rate, average sale, repeat buyers, top customers & services |
 | `platform-admin.test.ts` | Platform Owner Allowlist | 5 | **PASS** | Fail-closed `PLATFORM_ADMIN_EMAILS` parsing & constant-time matching |
 | `live-status.test.ts` | Live Sync API | 1 | **PASS** | Workspace badge counts & fingerprint computation |
-| **TOTAL** | **14 Test Files** | **98** | **PASS** | **98 / 98 Passed (0 skipped, 0 failed)** |
+| **TOTAL** | **16 Test Files** | **103** | **PASS** | **103 / 103 Passed (0 skipped, 0 failed)** |
 
 ---
 
@@ -40,7 +42,7 @@
 
 ```bash
 cd flowvo
-npm test          # Full Vitest suite (14 files, 98 tests)
+npm test          # Full Vitest suite (16 files, 103 tests)
 npm run build     # Next.js TypeScript + production bundle verification
 npm run lint      # ESLint static checks
 ```

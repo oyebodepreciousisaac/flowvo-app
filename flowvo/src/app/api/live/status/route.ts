@@ -11,10 +11,10 @@ export async function GET() {
   const businessId = session.user.businessId;
 
   try {
-    const [recentActivities, newLeads, openQuotes, inProgressJobs, unpaidInvoices] =
+    const [recentActivities, unreadNotifications, newLeads, openQuotes, inProgressJobs, unpaidInvoices] =
       await Promise.all([
         prisma.activityLog.findMany({
-          where: { businessId },
+          where: { businessId, notificationDismissed: false },
           orderBy: { occurredAt: "desc" },
           take: 8,
           select: {
@@ -28,8 +28,12 @@ export async function GET() {
             jobId: true,
             invoiceId: true,
             detail: true,
+            notificationRead: true,
             occurredAt: true,
           },
+        }),
+        prisma.activityLog.count({
+          where: { businessId, notificationDismissed: false, notificationRead: false },
         }),
         prisma.lead.count({
           where: { businessId, status: "NEW" },
@@ -48,7 +52,7 @@ export async function GET() {
     const latestActivity = recentActivities[0] ?? null;
 
     // Fingerprint string: changes whenever the latest log or any core count changes
-    const fingerprint = `${latestActivity?.id || "none"}_${latestActivity?.occurredAt?.getTime() || 0}_${newLeads}_${openQuotes}_${inProgressJobs}_${unpaidInvoices}`;
+    const fingerprint = `${latestActivity?.id || "none"}_${latestActivity?.occurredAt?.getTime() || 0}_${unreadNotifications}_${newLeads}_${openQuotes}_${inProgressJobs}_${unpaidInvoices}`;
 
     return NextResponse.json({
       ok: true,
@@ -57,6 +61,7 @@ export async function GET() {
       latestActivity,
       recentActivities,
       counts: {
+        unreadNotifications,
         newLeads,
         openQuotes,
         inProgressJobs,

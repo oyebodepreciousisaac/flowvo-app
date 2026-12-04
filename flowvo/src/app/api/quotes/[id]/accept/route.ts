@@ -6,6 +6,8 @@ import { getNextInvoiceNumber } from "@/lib/invoice";
 import { generateInvoicePaymentLink } from "@/lib/invoice-payment";
 import { parseBusinessBankDetails } from "@/lib/bank-details";
 import { computeDepositSplit } from "@/lib/quote-pricing";
+import { sendPushNotificationToBusiness } from "@/lib/web-push";
+import { sendEmail } from "@/lib/email";
 
 export async function POST(
   request: NextRequest,
@@ -108,17 +110,17 @@ export async function POST(
       depositPercent: quote.depositPercent,
       payment: invoice
         ? {
-            invoiceId: invoice.id,
-            invoiceNumber: invoice.invoiceNumber,
-            invoiceStatus: invoice.status || "SENT",
-            paymentPhase: invoice.paymentPhase || "FULL",
-            paymentLinkUrl: invoice.paymentLinkUrl || null,
-            paymentReference: invoice.paymentReference || null,
-            total: invoice.total,
-            currency: quoteCurrency,
-            totalFormatted: formatAmount(invoice.total, quoteCurrency),
-            ...bank,
-          }
+          invoiceId: invoice.id,
+          invoiceNumber: invoice.invoiceNumber,
+          invoiceStatus: invoice.status || "SENT",
+          paymentPhase: invoice.paymentPhase || "FULL",
+          paymentLinkUrl: invoice.paymentLinkUrl || null,
+          paymentReference: invoice.paymentReference || null,
+          total: invoice.total,
+          currency: quoteCurrency,
+          totalFormatted: formatAmount(invoice.total, quoteCurrency),
+          ...bank,
+        }
         : null,
     });
   }
@@ -188,14 +190,14 @@ export async function POST(
     const invoiceTotal = split ? split.depositAmount : quote.total;
     const invoiceLineItems = split
       ? JSON.stringify([
-          {
-            id: "deposit-1",
-            description: `Upfront Deposit (${split.depositPercent}% of ${formatAmount(quote.total, quoteCurrency)}) — ${quote.lead.serviceType}`,
-            quantity: 1,
-            unitPricePence: split.depositAmount,
-            lineTotalPence: split.depositAmount,
-          },
-        ])
+        {
+          id: "deposit-1",
+          description: `Upfront Deposit (${split.depositPercent}% of ${formatAmount(quote.total, quoteCurrency)}) — ${quote.lead.serviceType}`,
+          quantity: 1,
+          unitPricePence: split.depositAmount,
+          lineTotalPence: split.depositAmount,
+        },
+      ])
       : quote.lineItems;
 
     const splitNote = split
@@ -270,9 +272,24 @@ export async function POST(
       entityId: quote.id,
       eventType: "quote.accepted",
       status: "SUCCESS",
-      detail: `Quote accepted for ${formatAmount(quote.total, quoteCurrency)}`,
+      detail: `${quote.lead.customerName} accepted your quote (${formatAmount(quote.total, quoteCurrency)})`,
     },
   });
+
+  void sendPushNotificationToBusiness(quote.businessId, {
+    title: `Quote Accepted: ${quote.lead.customerName}`,
+    body: `${quote.lead.serviceType} · ${formatAmount(quote.total, quoteCurrency)}`,
+    url: `/quotes/${quote.id}`,
+    tag: `quote-accept-${quote.id}`,
+  });
+
+  void sendEmail({
+    to: quote.business.email,
+    fromName: "Settlevo",
+    subject: `Quote accepted by ${quote.lead.customerName} (${formatAmount(quote.total, quoteCurrency)})`,
+    html: `<p>Great news! <strong>${quote.lead.customerName}</strong> accepted your quote for <strong>${quote.lead.serviceType}</strong> (${formatAmount(quote.total, quoteCurrency)}).</p><p><a href="${origin}/quotes/${quote.id}">View quote in Settlevo</a></p>`,
+    text: `${quote.lead.customerName} accepted your quote for ${quote.lead.serviceType} (${formatAmount(quote.total, quoteCurrency)}). View in Settlevo: ${origin}/quotes/${quote.id}`,
+  }).catch(() => { });
 
   const bank = getEffectiveBankDetails();
 
@@ -285,17 +302,17 @@ export async function POST(
     depositPercent: quote.depositPercent,
     payment: invoice
       ? {
-          invoiceId: invoice.id,
-          invoiceNumber: invoice.invoiceNumber,
-          invoiceStatus: invoice.status,
-          paymentPhase: invoice.paymentPhase || "FULL",
-          paymentLinkUrl: invoice.paymentLinkUrl || null,
-          paymentReference: invoice.paymentReference || null,
-          total: invoice.total,
-          currency: quoteCurrency,
-          totalFormatted: formatAmount(invoice.total, quoteCurrency),
-          ...bank,
-        }
+        invoiceId: invoice.id,
+        invoiceNumber: invoice.invoiceNumber,
+        invoiceStatus: invoice.status,
+        paymentPhase: invoice.paymentPhase || "FULL",
+        paymentLinkUrl: invoice.paymentLinkUrl || null,
+        paymentReference: invoice.paymentReference || null,
+        total: invoice.total,
+        currency: quoteCurrency,
+        totalFormatted: formatAmount(invoice.total, quoteCurrency),
+        ...bank,
+      }
       : null,
   });
 }

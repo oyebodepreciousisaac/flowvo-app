@@ -7,6 +7,7 @@ import { formatAmount } from "@/lib/currency";
 import { getEffectivePaystackSecretKey, initializePaystackTransaction, verifyPaystackTransaction } from "@/lib/paystack";
 import { getEffectiveStripeSecretKey, createStripeCheckoutSession, retrieveStripeCheckoutSession } from "@/lib/stripe";
 import { decryptField } from "@/lib/security";
+import { sendPushNotificationToBusiness } from "@/lib/web-push";
 
 export async function processInvoicePaymentSuccess({
   invoiceId,
@@ -62,6 +63,13 @@ export async function processInvoicePaymentSuccess({
       status: "SUCCESS",
       detail: `Invoice ${invoice.invoiceNumber} marked as paid (${formatAmount(invoice.total, invoice.currency)})`,
     },
+  });
+
+  void sendPushNotificationToBusiness(invoice.businessId, {
+    title: `Payment Received: ${formatAmount(invoice.total, invoice.currency)}`,
+    body: `${invoice.customerName} paid invoice ${invoice.invoiceNumber}.`,
+    url: `/invoices/${invoice.id}`,
+    tag: `invoice-paid-${invoice.id}`,
   });
 
   // Review request trigger (Slice 6)

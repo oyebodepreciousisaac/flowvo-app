@@ -775,6 +775,9 @@ export function BusinessProfileForm({ initialBusiness, appOrigin = "" }: Busines
               <label className="block text-xs font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider">
                 Business Logo
               </label>
+              <p className="text-[11px] text-[var(--color-text-muted)]">
+                Your logo swaps in next to the Settlevo app name in the header and shows on all quotes, invoices, and customer links.
+              </p>
               <input
                 ref={fileInputRef}
                 type="file"

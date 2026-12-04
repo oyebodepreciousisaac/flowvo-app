@@ -92,6 +92,10 @@ All routes below enforce active `getCurrentSession()`, strict `businessId` tenan
 - `POST /api/banks/resolve` — Resolve NUBAN account holder name.
 - `POST /api/business/subaccount` — Create/update Paystack Subaccount for direct payouts.
 - `GET /api/live/status` — Poll workspace badge counts & live fingerprint.
+- `GET /api/notifications` / `POST /api/notifications` — Fetch non-dismissed formatted notifications + actionable reminder queue; mark all read or clear all persistently.
+- `PATCH /api/notifications/[id]` / `DELETE /api/notifications/[id]` — Mark single notification read or permanently dismiss it (`notificationDismissed: true`).
+- `POST /api/notifications/remind` — Send an immediate invoice payment reminder or quote follow-up via email or prepare WhatsApp link.
+- `GET /api/notifications/push` / `POST /api/notifications/push` / `DELETE /api/notifications/push` — Inspect Web Push VAPID readiness and register/remove browser/device push subscriptions.
 
 ---
 

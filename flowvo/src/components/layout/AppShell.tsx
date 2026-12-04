@@ -9,6 +9,7 @@ import {
   FileText,
   Briefcase,
   Receipt,
+  BarChart3,
   Settings,
   ShieldCheck,
   HelpCircle,
@@ -64,6 +65,7 @@ export function AppShell({ children, user, isPlatformAdmin = false }: AppShellPr
     { href: "/quotes", label: "Quotes", icon: FileText },
     { href: "/jobs", label: workLabel, icon: Briefcase },
     { href: "/invoices", label: "Invoices", icon: Receipt },
+    { href: "/reports", label: "Reports", icon: BarChart3 },
     { href: "/settings", label: "Settings", icon: Settings },
     ...(isPlatformAdmin ? [{ href: "/admin", label: "Platform Admin", icon: ShieldCheck }] : []),
   ];
@@ -84,7 +86,7 @@ export function AppShell({ children, user, isPlatformAdmin = false }: AppShellPr
             {/* Brand header */}
             <div className="flex items-center gap-2.5 px-2 py-1">
               {user?.business?.logoUrl ? (
-                <div className="w-8 h-8 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-muted)] flex items-center justify-center overflow-hidden shrink-0 p-0.5 shadow-2xs">
+                <div className="w-8 h-8 rounded-lg border border-[var(--color-border)] bg-white flex items-center justify-center overflow-hidden shrink-0 p-0.5 shadow-2xs">
                   <img
                     src={user.business.logoUrl}
                     alt={user.business.name}
@@ -184,7 +186,7 @@ export function AppShell({ children, user, isPlatformAdmin = false }: AppShellPr
           <header className="md:hidden flex items-center justify-between px-3 py-2.5 bg-[var(--color-surface)] border-b border-[var(--color-border)] sticky top-0 z-20 shadow-sm">
             <Link href="/dashboard" className="flex items-center gap-2 min-w-0 pr-2">
               {user?.business?.logoUrl ? (
-                <div className="w-7 h-7 rounded-md border border-[var(--color-border)] bg-[var(--color-surface-muted)] flex items-center justify-center overflow-hidden shrink-0 p-0.5 shadow-2xs">
+                <div className="w-7 h-7 rounded-md border border-[var(--color-border)] bg-white flex items-center justify-center overflow-hidden shrink-0 p-0.5 shadow-2xs">
                   <img
                     src={user.business.logoUrl}
                     alt={user.business.name}
@@ -214,6 +216,18 @@ export function AppShell({ children, user, isPlatformAdmin = false }: AppShellPr
                 </button>
               )}
               <NotificationBell />
+              <Link
+                href="/reports"
+                className={`p-2 rounded-full transition-colors cursor-pointer ${
+                  pathname?.startsWith("/reports")
+                    ? "bg-[var(--color-primary-subtle)] text-[var(--color-primary)]"
+                    : "text-[var(--color-text-secondary)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-muted)]"
+                }`}
+                title="Reports"
+                aria-label="Reports"
+              >
+                <BarChart3 className="w-4 h-4" />
+              </Link>
               <button
                 type="button"
                 onClick={() => window.dispatchEvent(new CustomEvent("settlevo:open-tutorial"))}

@@ -98,3 +98,58 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 });
+
+// Background Web Push notifications (works even when app is closed)
+self.addEventListener('push', (event) => {
+  if (!event.data) return;
+
+  let data = {
+    title: 'Settlevo Update',
+    body: 'You have a new customer update in Settlevo.',
+    url: '/dashboard',
+    tag: 'settlevo-alert',
+  };
+
+  try {
+    const parsed = event.data.json();
+    data = {
+      title: parsed.title || data.title,
+      body: parsed.body || data.body,
+      url: parsed.url || data.url,
+      tag: parsed.tag || data.tag,
+    };
+  } catch {
+    const txt = event.data.text();
+    if (txt) data.body = txt;
+  }
+
+  event.waitUntil(
+    self.registration.showNotification(data.title, {
+      body: data.body,
+      icon: '/icons/icon-192.png',
+      badge: '/icons/icon-192.png',
+      tag: data.tag,
+      renotify: true,
+      data: { url: data.url },
+    })
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const targetUrl = (event.notification.data && event.notification.data.url) || '/dashboard';
+
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
+      for (const client of clientList) {
+        if ('focus' in client) {
+          client.navigate(targetUrl);
+          return client.focus();
+        }
+      }
+      if (self.clients.openWindow) {
+        return self.clients.openWindow(targetUrl);
+      }
+    })
+  );
+});

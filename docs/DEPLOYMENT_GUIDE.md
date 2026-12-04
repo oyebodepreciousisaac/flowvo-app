@@ -53,6 +53,9 @@ Ensure active accounts / credentials for:
 | `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | Optional | Cloudflare Turnstile site key for enquiry anti-bot | `0x...` |
 | `TURNSTILE_SECRET_KEY` | Optional | Cloudflare Turnstile server verification secret | `0x...` |
 | `PLATFORM_ADMIN_EMAILS` | Optional | Comma-separated owner emails allowed to access `/admin` | Fail-closed when empty/unset |
+| `NEXT_PUBLIC_VAPID_PUBLIC_KEY` | Optional | Public Web Push VAPID key for phone/desktop alerts | `npx web-push generate-vapid-keys` |
+| `VAPID_PRIVATE_KEY` | Optional | Private Web Push VAPID key (never expose client-side) | `npx web-push generate-vapid-keys` |
+| `VAPID_SUBJECT` | Optional | Contact mailto URI for Web Push VAPID headers | `mailto:support@settlevo.app` |
 | `PRISMA_LOG_QUERIES` | Optional | Enable verbose SQL query logs in development (`"true"`) | Defaults off to reduce dev terminal noise |
 
 ---

@@ -372,6 +372,17 @@ export default async function DashboardPage() {
         </Link>
       </div>
 
+      {/* Subtle Report Link */}
+      <div className="flex justify-end -mt-2">
+        <Link
+          href="/reports"
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--color-primary)] hover:underline"
+        >
+          <span>See weekly &amp; monthly reports &amp; charts</span>
+          <ArrowRight className="w-3.5 h-3.5" />
+        </Link>
+      </div>
+
       {/* Action Strip: Urgent Items Ordered by Severity */}
       <div className="space-y-4">
         <div className="flex items-center justify-between">

@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { sendEmail } from "@/lib/email";
 import { leadAcknowledgementHtml, leadAcknowledgementText } from "@/lib/email-templates/lead-ack";
 import { rateLimit, getClientIp } from "@/lib/security";
+import { sendPushNotificationToBusiness } from "@/lib/web-push";
 
 // ─── Rate limit: max 3 submissions per IP per hour per business
 const RATE_LIMIT_MAX = 3;
@@ -128,7 +129,25 @@ export async function POST(
       entityId:   lead.id,
       eventType:  "lead.created",
       status:     "SUCCESS",
+      detail:     `New request from ${customerName} (${serviceType})`,
     },
+  });
+
+  // Notify business owner via email & background Web Push
+  void sendEmail({
+    to: business.email,
+    replyTo: email,
+    fromName: "Settlevo",
+    subject: `New customer request from ${customerName} — ${serviceType}`,
+    html: `<p><strong>${customerName}</strong> sent a new request on Settlevo for <strong>${serviceType}</strong>.</p><p>${description}</p><p>Phone: ${phone}<br/>Email: ${email}</p>`,
+    text: `${customerName} sent a new request for ${serviceType}: ${description} (Phone: ${phone}, Email: ${email})`,
+  }).catch(() => {});
+
+  void sendPushNotificationToBusiness(business.id, {
+    title: `New Request: ${customerName}`,
+    body: serviceType,
+    url: `/leads/${lead.id}`,
+    tag: `lead-${lead.id}`,
   });
 
   // Send acknowledgement email

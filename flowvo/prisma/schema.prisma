@@ -241,8 +241,12 @@ model ActivityLog {
   invoice    Invoice?  @relation(fields: [invoiceId], references: [id])
   entityType String    // "lead" | "quote" | "job" | "invoice" | "review"
   entityId   String
-  eventType  String    // e.g. "job.created" | "job.status_complete" | "invoice.drafted" | "invoice.sent" | "invoice.paid"
-  status     String    @default("SUCCESS") // "SUCCESS" | "FAILURE"
-  detail     String?
-  occurredAt DateTime  @default(now())
+  eventType             String    // e.g. "job.created" | "job.status_complete" | "invoice.drafted" | "invoice.sent" | "invoice.paid"
+  status                String    @default("SUCCESS") // "SUCCESS" | "FAILURE"
+  detail                String?
+  notificationRead      Boolean   @default(false)
+  notificationDismissed Boolean   @default(false)
+  occurredAt            DateTime  @default(now())
+
+  @@index([businessId, notificationDismissed, occurredAt])
 }

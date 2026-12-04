@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { sendPushNotificationToBusiness } from "@/lib/web-push";
 
 export async function POST(
   request: NextRequest,
@@ -62,8 +63,15 @@ export async function POST(
       entityId: quote.id,
       eventType: "quote.declined",
       status: "SUCCESS",
-      detail: "Quote declined",
+      detail: `${quote.lead.customerName} declined the quote`,
     },
+  });
+
+  void sendPushNotificationToBusiness(quote.businessId, {
+    title: "Quote Declined",
+    body: `${quote.lead.customerName} declined your quote.`,
+    url: `/quotes/${quote.id}`,
+    tag: `quote-${quote.id}`,
   });
 
   return NextResponse.json({ ok: true, quote: updatedQuote });
