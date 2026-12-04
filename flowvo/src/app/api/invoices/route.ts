@@ -4,8 +4,8 @@ import { getCurrentSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { isSameOrigin } from "@/lib/security";
 import { computeQuoteTotals } from "@/lib/quote-pricing";
-import { getNextInvoiceNumber } from "@/lib/invoice";
-import { formatAmount } from "@/lib/currency";
+import { getNextInvoiceNumber, generateInvoiceToken } from "@/lib/invoice";
+import { formatAmount, SUPPORTED_CURRENCIES } from "@/lib/currency";
 
 const lineItemSchema = z.object({
   id: z.string().optional(),
@@ -19,7 +19,11 @@ const createInvoiceSchema = z.object({
   leadId: z.string().optional().nullable(),
   customerName: z.string().trim().min(2, "Customer name is required").max(120),
   customerEmail: z.string().trim().email("A valid customer email is required"),
-  currency: z.string().max(6).optional(),
+  currency: z
+    .string()
+    .max(6)
+    .optional()
+    .refine((val) => !val || Boolean(SUPPORTED_CURRENCIES[val.toUpperCase()]), "Unsupported currency"),
   lineItems: z.array(lineItemSchema).min(1, "At least one line item is required"),
   discountPence: z.number().int().min(0).optional().default(0),
   taxRateBps: z.number().int().min(0).max(10000).optional().default(0),
@@ -107,6 +111,7 @@ export async function POST(request: NextRequest) {
       customerName,
       customerEmail: customerEmail.toLowerCase(),
       invoiceNumber,
+      invoiceToken: generateInvoiceToken(),
       lineItems: JSON.stringify(pricing.lineItems),
       subtotal: pricing.subtotal,
       discountPence: pricing.discountPence,

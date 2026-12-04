@@ -22,6 +22,7 @@ import { SUPPORTED_CURRENCIES, convertCurrency, formatAmount } from "@/lib/curre
 
 interface InvoiceDetailActionsProps {
   invoiceId: string;
+  invoiceToken?: string | null;
   invoiceNumber: string;
   customerName: string;
   customerEmail: string;
@@ -39,6 +40,7 @@ interface InvoiceDetailActionsProps {
 
 export function InvoiceDetailActions({
   invoiceId,
+  invoiceToken,
   invoiceNumber,
   customerName,
   customerEmail,
@@ -87,7 +89,8 @@ export function InvoiceDetailActions({
   }, [showMoreMenu]);
 
   const origin = typeof window !== "undefined" ? window.location.origin : "";
-  const publicInvoiceUrl = `${origin}/invoices/view/${invoiceId}`;
+  const publicToken = invoiceToken || invoiceId;
+  const publicInvoiceUrl = `${origin}/invoices/view/${publicToken}`;
 
   const whatsappUrl = customerPhone
     ? buildInvoiceWhatsAppUrl({
@@ -357,7 +360,7 @@ export function InvoiceDetailActions({
               </button>
 
               <Link
-                href={`/invoices/view/${invoiceId}`}
+                href={`/invoices/view/${publicToken}`}
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={() => setShowMoreMenu(false)}

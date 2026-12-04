@@ -1,5 +1,6 @@
 import { sendNotification, setVapidDetails } from "web-push";
 import { prisma } from "@/lib/prisma";
+import { isSafePushEndpointUrl } from "@/lib/security";
 
 export interface StoredPushSubscription {
   endpoint: string;
@@ -37,6 +38,7 @@ export function parsePushSubscriptions(raw?: string | null): StoredPushSubscript
         Boolean(
           item &&
             typeof item.endpoint === "string" &&
+            isSafePushEndpointUrl(item.endpoint) &&
             item.keys &&
             typeof item.keys.p256dh === "string" &&
             typeof item.keys.auth === "string"

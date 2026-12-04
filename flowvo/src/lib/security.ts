@@ -1,36 +1,35 @@
 /**
  * Security utilities:
- * - In-memory sliding-window rate limiter (no external service required)
- * - CSRF origin validation
- * - AES-256-GCM field-level encryption for sensitive data (paymentDetails, etc.)
- * - HTML sanitisation for user-supplied text going into email templates
- *
- * Design principles:
- *  • Zero external dependencies — uses only Node.js built-ins
- *  • The in-memory rate limiter works perfectly for a single-process server
- *    (Vercel Serverless / single Node instance). For multi-region deploys,
- *    swap the Map for @upstash/redis without changing call sites.
+ * - Bounded in-memory sliding-window rate limiter
+ * - Strict exact-origin CSRF validation & canonical origin resolution
+ * - AES-256-GCM field-level encryption (v1 versioned + legacy compatible)
+ * - HTML escaping, safe URL/redirect validation, and image magic-byte verification
+ * - Constant-time secret comparisons
  */
 
 import crypto from "crypto";
 
-// ─── 1. In-Memory Rate Limiter ────────────────────────────────────────────────
-//
-// Sliding-window algorithm: keeps timestamps of requests within the window.
-// Thread-safe enough for single-process serverless (each invocation has its
-// own process; in-memory is acceptable for auth rate limiting as a first
-// defence layer; the session db provides a second layer).
+// ─── 1. Bounded In-Memory Rate Limiter ────────────────────────────────────────
 
 type WindowEntry = { timestamps: number[] };
 const _store = new Map<string, WindowEntry>();
+const MAX_RATE_LIMIT_KEYS = 2000;
+
+function pruneRateLimitStore(now: number, maxWindowMs: number): void {
+  if (_store.size <= MAX_RATE_LIMIT_KEYS) return;
+  for (const [key, entry] of _store.entries()) {
+    const active = entry.timestamps.filter((ts) => now - ts < maxWindowMs);
+    if (active.length === 0) {
+      _store.delete(key);
+    } else {
+      entry.timestamps = active;
+    }
+    if (_store.size <= MAX_RATE_LIMIT_KEYS) break;
+  }
+}
 
 /**
  * Check whether a key (e.g., "login:1.2.3.4") has exceeded its limit.
- * Returns { allowed: boolean; retryAfterMs: number }
- *
- * @param key         Unique key — typically `"route:ip"`
- * @param limit       Max requests allowed in the window
- * @param windowMs    Window duration in milliseconds
  */
 export function rateLimit(
   key: string,
@@ -38,14 +37,14 @@ export function rateLimit(
   windowMs: number
 ): { allowed: boolean; retryAfterMs: number } {
   const now = Date.now();
-  const entry = _store.get(key) ?? { timestamps: [] };
+  pruneRateLimitStore(now, windowMs);
 
-  // Prune timestamps outside the current window
+  const entry = _store.get(key) ?? { timestamps: [] };
   entry.timestamps = entry.timestamps.filter((ts) => now - ts < windowMs);
 
   if (entry.timestamps.length >= limit) {
     const oldest = entry.timestamps[0];
-    const retryAfterMs = windowMs - (now - oldest);
+    const retryAfterMs = Math.max(1000, windowMs - (now - oldest));
     _store.set(key, entry);
     return { allowed: false, retryAfterMs };
   }
@@ -56,77 +55,113 @@ export function rateLimit(
 }
 
 /**
- * Extract the real client IP from a Next.js Request.
- * Respects x-forwarded-for set by Vercel / Cloudflare.
+ * Extract the real client IP, preferring trusted edge headers over spoofable leftmost XFF.
  */
 export function getClientIp(request: Request): string {
+  const vercelIp = request.headers.get("x-vercel-forwarded-for");
+  if (vercelIp) return vercelIp.split(",")[0].trim();
+
+  const realIp = request.headers.get("x-real-ip");
+  if (realIp) return realIp.trim();
+
   const forwarded = request.headers.get("x-forwarded-for");
-  if (forwarded) return forwarded.split(",")[0].trim();
+  if (forwarded) {
+    const parts = forwarded
+      .split(",")
+      .map((p) => p.trim())
+      .filter(Boolean);
+    if (parts.length > 0) return parts[0];
+  }
   return "unknown";
 }
 
-// ─── 2. CSRF Origin Validation ───────────────────────────────────────────────
-//
-// For same-site cookie auth, verifying the Origin/Referer header is the
-// lightweight CSRF mitigation that requires no tokens.
-// sameSite: "lax" blocks cross-site POSTs from forms but NOT from
-// cross-site fetch() with credentials — so Origin check is still needed.
+// ─── 2. Strict CSRF Origin Validation & Canonical App Origin ──────────────────
 
-const ALLOWED_ORIGINS = new Set([
-  process.env.NEXTAUTH_URL ?? "http://localhost:3000",
-  "http://localhost:3000",
-  "https://localhost:3000",
-]);
-
-/**
- * Returns true when the request Origin (or Referer) matches the app domain.
- * Dynamically compares against the current request host/x-forwarded-host,
- * NEXTAUTH_URL, and VERCEL_URL.
- */
-export function isSameOrigin(request: Request): boolean {
-  if (process.env.NODE_ENV !== "production") return true;
-
-  const origin = request.headers.get("origin") ?? "";
-  const referer = request.headers.get("referer") ?? "";
-
-  const check = origin || referer;
-  if (!check) return false;
-
+function parseExactOrigin(rawUrl: string | undefined | null): string | null {
+  if (!rawUrl || typeof rawUrl !== "string") return null;
   try {
-    const checkUrl = new URL(check);
-    const host = request.headers.get("x-forwarded-host") || request.headers.get("host");
-
-    // Dynamic same-origin match against the serving host
-    if (host && (checkUrl.host === host || host.startsWith(checkUrl.host))) {
-      return true;
-    }
-
-    // Match against NEXTAUTH_URL if set
-    if (process.env.NEXTAUTH_URL) {
-      const authUrl = new URL(process.env.NEXTAUTH_URL);
-      if (checkUrl.host === authUrl.host) return true;
-    }
-
-    // Match against VERCEL_URL if set
-    if (process.env.VERCEL_URL) {
-      if (checkUrl.host === process.env.VERCEL_URL) return true;
-    }
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+    if (parsed.origin === "null") return null;
+    return parsed.origin.toLowerCase();
   } catch {
-    // Malformed origin/referer URL
-    return false;
+    return null;
   }
-
-  for (const allowed of ALLOWED_ORIGINS) {
-    if (check.startsWith(allowed)) return true;
-  }
-  return false;
 }
 
-// ─── 3. AES-256-GCM Field-Level Encryption ───────────────────────────────────
-//
-// Used for sensitive fields: paymentDetails, bank account numbers, etc.
-// Key is loaded from FIELD_ENCRYPTION_KEY env var (must be 32 bytes hex = 64 chars).
-// Format: "iv_hex:authTag_hex:ciphertext_hex"  (all values hex-encoded)
+/**
+ * Resolve canonical origin from trusted server configuration first (ignoring untrusted Host headers when configured).
+ */
+export function getCanonicalOrigin(fallbackOrigin?: string): string {
+  const fromNextAuth = parseExactOrigin(process.env.NEXTAUTH_URL);
+  if (fromNextAuth) return fromNextAuth;
+
+  const fromPublicApp = parseExactOrigin(process.env.NEXT_PUBLIC_APP_URL);
+  if (fromPublicApp) return fromPublicApp;
+
+  const vercelHost = process.env.VERCEL_URL?.trim();
+  if (vercelHost) {
+    const normalized = vercelHost.startsWith("http") ? vercelHost : `https://${vercelHost}`;
+    const fromVercel = parseExactOrigin(normalized);
+    if (fromVercel) return fromVercel;
+  }
+
+  const fromFallback = parseExactOrigin(fallbackOrigin);
+  if (fromFallback) return fromFallback;
+
+  return "http://localhost:3000";
+}
+
+/**
+ * Returns true when request Origin/Referer matches an exact allowed origin (protocol + host + port).
+ * Never uses substring `.startsWith()` matching.
+ */
+export function isSameOrigin(request: Request): boolean {
+  const originHeader = request.headers.get("origin")?.trim() ?? "";
+  const refererHeader = request.headers.get("referer")?.trim() ?? "";
+  const check = originHeader || refererHeader;
+
+  if (!check) {
+    // Allow internal/CLI calls without Origin in non-production only (tests/local dev)
+    return process.env.NODE_ENV !== "production";
+  }
+
+  const checkOrigin = parseExactOrigin(check);
+  if (!checkOrigin) return false;
+
+  const allowedOrigins = new Set<string>(["http://localhost:3000", "https://localhost:3000"]);
+
+  const nextAuthOrigin = parseExactOrigin(process.env.NEXTAUTH_URL);
+  if (nextAuthOrigin) allowedOrigins.add(nextAuthOrigin);
+
+  const publicAppOrigin = parseExactOrigin(process.env.NEXT_PUBLIC_APP_URL);
+  if (publicAppOrigin) allowedOrigins.add(publicAppOrigin);
+
+  const vercelUrl = process.env.VERCEL_URL?.trim();
+  if (vercelUrl) {
+    const parsedVercel = parseExactOrigin(
+      vercelUrl.startsWith("http") ? vercelUrl : `https://${vercelUrl}`
+    );
+    if (parsedVercel) allowedOrigins.add(parsedVercel);
+  }
+
+  const host = (request.headers.get("x-forwarded-host") || request.headers.get("host") || "").trim().toLowerCase();
+  if (host && !/[\s/@\\]/.test(host)) {
+    const forwardedProto = request.headers.get("x-forwarded-proto")?.split(",")[0].trim().toLowerCase();
+    const requestProto = parseExactOrigin(request.url)?.startsWith("https:") ? "https" : "http";
+    const proto = forwardedProto === "http" || forwardedProto === "https"
+      ? forwardedProto
+      : process.env.NODE_ENV === "production"
+      ? "https"
+      : requestProto;
+    const hostOrigin = parseExactOrigin(`${proto}://${host}`);
+    if (hostOrigin) allowedOrigins.add(hostOrigin);
+  }
+
+  return allowedOrigins.has(checkOrigin);
+}
+
+// ─── 3. AES-256-GCM Field-Level Encryption ────────────────────────────────────
 
 const DEV_FALLBACK_KEY = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
@@ -137,8 +172,10 @@ function getEncryptionKey(): Buffer {
         "Generate with: node -e \"console.log(require('crypto').randomBytes(32).toString('hex'))\""
     );
   }
-  const keyHex = process.env.FIELD_ENCRYPTION_KEY || (process.env.NODE_ENV !== "production" ? DEV_FALLBACK_KEY : "");
-  if (!keyHex || keyHex.length !== 64) {
+  const keyHex =
+    process.env.FIELD_ENCRYPTION_KEY ||
+    (process.env.NODE_ENV !== "production" ? DEV_FALLBACK_KEY : "");
+  if (!keyHex || !/^[0-9a-f]{64}$/i.test(keyHex)) {
     throw new Error(
       "FIELD_ENCRYPTION_KEY env var must be a 64-character hex string (32 bytes). " +
         "Generate with: node -e \"console.log(require('crypto').randomBytes(32).toString('hex'))\""
@@ -147,16 +184,51 @@ function getEncryptionKey(): Buffer {
   return Buffer.from(keyHex, "hex");
 }
 
+function parseEncryptedParts(value: string): {
+  ivHex: string;
+  authTagHex: string;
+  dataHex: string;
+} | null {
+  const parts = value.split(":");
+  let ivHex: string | undefined;
+  let authTagHex: string | undefined;
+  let dataHex: string | undefined;
+
+  if (parts.length === 4 && parts[0] === "v1") {
+    [, ivHex, authTagHex, dataHex] = parts;
+  } else if (parts.length === 3) {
+    [ivHex, authTagHex, dataHex] = parts;
+  } else {
+    return null;
+  }
+
+  if (
+    !ivHex ||
+    !authTagHex ||
+    !dataHex ||
+    ivHex.length !== 24 ||
+    authTagHex.length !== 32 ||
+    dataHex.length < 2 ||
+    dataHex.length % 2 !== 0 ||
+    !/^[0-9a-f]+$/i.test(ivHex) ||
+    !/^[0-9a-f]+$/i.test(authTagHex) ||
+    !/^[0-9a-f]+$/i.test(dataHex)
+  ) {
+    return null;
+  }
+
+  return { ivHex, authTagHex, dataHex };
+}
+
 /**
  * Encrypt a plaintext string.
- * Returns a string in the format "iv:authTag:ciphertext" (all hex).
- * Returns null if the input is null or undefined.
+ * Returns "iv:authTag:ciphertext" (96-bit IV, 128-bit tag, AES-256-GCM).
  */
 export function encryptField(plaintext: string | null | undefined): string | null {
   if (plaintext == null) return null;
-  if (isEncrypted(plaintext)) return plaintext; // Prevent double-encryption
+  if (isEncrypted(plaintext)) return plaintext;
   const key = getEncryptionKey();
-  const iv = crypto.randomBytes(12); // 96-bit IV recommended for GCM
+  const iv = crypto.randomBytes(12);
   const cipher = crypto.createCipheriv("aes-256-gcm", key, iv);
   const encrypted = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
   const authTag = cipher.getAuthTag();
@@ -165,45 +237,33 @@ export function encryptField(plaintext: string | null | undefined): string | nul
 
 /**
  * Decrypt a string encrypted by encryptField().
- * If the value is not encrypted (e.g. legacy data), returns plaintext as-is.
- * Returns null on decryption failure or null input.
+ * If not encrypted format (legacy plaintext), returns as-is.
+ * Returns null if decryption fails (tampered ciphertext or wrong key).
  */
 export function decryptField(ciphertext: string | null | undefined): string | null {
   if (ciphertext == null) return null;
-  // If not encrypted format, safely return the plaintext string (backwards compatibility)
-  if (!isEncrypted(ciphertext)) return ciphertext;
+  const parsed = parseEncryptedParts(ciphertext);
+  if (!parsed) return ciphertext;
 
   try {
-    const [ivHex, authTagHex, dataHex] = ciphertext.split(":");
-    if (!ivHex || !authTagHex || !dataHex) return ciphertext;
     const key = getEncryptionKey();
-    const iv = Buffer.from(ivHex, "hex");
-    const authTag = Buffer.from(authTagHex, "hex");
-    const data = Buffer.from(dataHex, "hex");
+    const iv = Buffer.from(parsed.ivHex, "hex");
+    const authTag = Buffer.from(parsed.authTagHex, "hex");
+    const data = Buffer.from(parsed.dataHex, "hex");
     const decipher = crypto.createDecipheriv("aes-256-gcm", key, iv);
     decipher.setAuthTag(authTag);
     return decipher.update(data).toString("utf8") + decipher.final("utf8");
   } catch {
-    return null; // Tampered or corrupted — fail safely
+    return null;
   }
 }
 
-/**
- * Returns true if the value looks like an encrypted field (contains two colons
- * in the iv:authTag:ciphertext format). Useful to avoid double-encrypting.
- */
 export function isEncrypted(value: string | null | undefined): boolean {
   if (!value) return false;
-  const parts = value.split(":");
-  return parts.length === 3 && parts.every((p) => /^[0-9a-f]+$/i.test(p));
+  return parseEncryptedParts(value) !== null;
 }
 
-// ─── 4. HTML Sanitisation ─────────────────────────────────────────────────────
-//
-// Escapes the 5 HTML special characters to prevent stored XSS when
-// user-supplied strings are embedded in email HTML templates.
-// This is the correct approach — NOT filtering (which can be bypassed);
-// escaping is lossless and safe for all inputs.
+// ─── 4. HTML Sanitisation, Safe Redirects & Email Headers ─────────────────────
 
 const HTML_ESCAPE_MAP: Record<string, string> = {
   "&": "&amp;",
@@ -213,21 +273,218 @@ const HTML_ESCAPE_MAP: Record<string, string> = {
   "'": "&#x27;",
 };
 
-/**
- * Escape user-supplied text before embedding it in HTML email templates.
- * Always call this on: customer names, service descriptions, addresses,
- * notes, or any other field that came from user input.
- */
 export function escapeHtml(str: string | null | undefined): string {
   if (!str) return "";
   return str.replace(/[&<>"']/g, (char) => HTML_ESCAPE_MAP[char] ?? char);
 }
 
-// ─── 5. Timing-Safe Comparison ────────────────────────────────────────────────
-//
-// Prevents side-channel timing attacks when comparing secrets, tokens,
-// and HMAC hashes. Always executes in constant time.
-//
+/**
+ * Escapes http(s) URLs for safe inclusion inside HTML href attributes (blocks javascript:/data:).
+ */
+export function escapeSafeHref(url: string | null | undefined): string {
+  if (!url || typeof url !== "string") return "#";
+  const trimmed = url.trim();
+  if (!/^https?:\/\//i.test(trimmed)) return "#";
+  return escapeHtml(trimmed);
+}
+
+export function sanitizeEmailHeaderDisplayName(name: string | null | undefined): string {
+  if (!name) return "Settlevo";
+  const cleaned = name.replace(/["\r\n<>]/g, "").trim();
+  return cleaned || "Settlevo";
+}
+
+/**
+ * Prevents open redirects by allowing only relative internal paths starting with a single `/`.
+ */
+export function sanitizeInternalRedirectPath(
+  raw: string | null | undefined,
+  fallback: string = "/dashboard"
+): string {
+  if (!raw || typeof raw !== "string") return fallback;
+  const trimmed = raw.trim();
+  if (
+    !trimmed.startsWith("/") ||
+    trimmed.startsWith("//") ||
+    trimmed.startsWith("/\\") ||
+    trimmed.includes("\r") ||
+    trimmed.includes("\n")
+  ) {
+    return fallback;
+  }
+  return trimmed;
+}
+
+// ─── 5. Upload Magic-Byte, Logo URL & Push Endpoint SSRF Protection ───────────
+
+/**
+ * Decodes a base64 raster data URL (PNG, JPEG, WebP) and verifies actual file magic bytes.
+ * Rejects SVG, HTML, spoofed headers, and oversized payloads.
+ */
+export function verifyRasterImageDataUrl(
+  dataUrl: string,
+  maxBytes: number = 2 * 1024 * 1024
+): { valid: boolean; mimeType?: string; byteLength?: number } {
+  const match = dataUrl.match(/^data:(image\/(?:png|jpeg|jpg|webp));base64,([A-Za-z0-9+/=]+)$/i);
+  if (!match) {
+    return { valid: false };
+  }
+
+  const declaredMime = match[1].toLowerCase() === "image/jpg" ? "image/jpeg" : match[1].toLowerCase();
+  const base64Body = match[2];
+
+  let buf: Buffer;
+  try {
+    buf = Buffer.from(base64Body, "base64");
+  } catch {
+    return { valid: false };
+  }
+
+  if (buf.length < 12 || buf.length > maxBytes) {
+    return { valid: false };
+  }
+
+  // PNG: 89 50 4E 47 0D 0A 1A 0A
+  const isPng =
+    buf[0] === 0x89 &&
+    buf[1] === 0x50 &&
+    buf[2] === 0x4e &&
+    buf[3] === 0x47 &&
+    buf[4] === 0x0d &&
+    buf[5] === 0x0a &&
+    buf[6] === 0x1a &&
+    buf[7] === 0x0a;
+
+  // JPEG: FF D8 FF
+  const isJpeg = buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+
+  // WebP: RIFF....WEBP
+  const isWebp =
+    buf.subarray(0, 4).toString("ascii") === "RIFF" &&
+    buf.subarray(8, 12).toString("ascii") === "WEBP";
+
+  if (declaredMime === "image/png" && isPng) {
+    return { valid: true, mimeType: "image/png", byteLength: buf.length };
+  }
+  if (declaredMime === "image/jpeg" && isJpeg) {
+    return { valid: true, mimeType: "image/jpeg", byteLength: buf.length };
+  }
+  if (declaredMime === "image/webp" && isWebp) {
+    return { valid: true, mimeType: "image/webp", byteLength: buf.length };
+  }
+
+  return { valid: false };
+}
+
+function isBlockedInternalHost(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (!host) return true;
+  if (
+    host === "localhost" ||
+    host.endsWith(".localhost") ||
+    host.endsWith(".local") ||
+    host.endsWith(".internal") ||
+    host === "0.0.0.0" ||
+    host === "::" ||
+    host === "::1"
+  ) {
+    return true;
+  }
+
+  // Block IPv4 private, loopback, link-local (AWS/cloud metadata 169.254.x.x), CGNAT, or raw IP literals
+  const ipv4Match = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (ipv4Match) {
+    const [, aStr, bStr] = ipv4Match;
+    const a = Number(aStr);
+    const b = Number(bStr);
+    if (
+      a === 0 ||
+      a === 10 ||
+      a === 127 ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168) ||
+      (a === 100 && b >= 64 && b <= 127) ||
+      a >= 224
+    ) {
+      return true;
+    }
+    return true; // Reject direct IPv4 literals in general for public URLs/push
+  }
+
+  // Block IPv6 literals (e.g. ::ffff:127.0.0.1, fc00::/7, fe80::/10)
+  if (host.includes(":")) {
+    return true;
+  }
+
+  return false;
+}
+
+const ALLOWED_PUSH_HOST_EXACT = new Set([
+  "fcm.googleapis.com",
+  "android.googleapis.com",
+  "updates.push.services.mozilla.com",
+  "push.services.mozilla.com",
+  "web.push.apple.com",
+]);
+
+const ALLOWED_PUSH_HOST_SUFFIXES = [
+  ".push.apple.com",
+  ".notify.windows.com",
+  ".push.samsungosp.com",
+  ".push.services.mozilla.com",
+];
+
+/**
+ * Validates Web Push endpoint URLs against SSRF: enforces HTTPS, blocks IPs/localhost,
+ * and allows only official browser Web Push endpoints.
+ */
+export function isSafePushEndpointUrl(endpoint: string): boolean {
+  if (!endpoint || typeof endpoint !== "string") return false;
+  let parsed: URL;
+  try {
+    parsed = new URL(endpoint.trim());
+  } catch {
+    return false;
+  }
+
+  if (parsed.protocol !== "https:") return false;
+  if (parsed.username || parsed.password) return false;
+  if (parsed.port && parsed.port !== "443") return false;
+
+  const hostname = parsed.hostname.toLowerCase();
+  if (isBlockedInternalHost(hostname)) return false;
+
+  if (ALLOWED_PUSH_HOST_EXACT.has(hostname)) return true;
+  return ALLOWED_PUSH_HOST_SUFFIXES.some((suffix) => hostname.endsWith(suffix));
+}
+
+/**
+ * Validates business logoUrl: allows verified raster base64 data URIs (PNG/JPEG/WebP, no SVG!)
+ * or safe public HTTPS image URLs.
+ */
+export function isSafeLogoUrl(url: string | null | undefined): boolean {
+  if (!url || typeof url !== "string") return true;
+  const trimmed = url.trim();
+  if (!trimmed) return true;
+
+  if (trimmed.startsWith("data:")) {
+    return verifyRasterImageDataUrl(trimmed, 2_200_000).valid;
+  }
+
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "https:") return false;
+    if (parsed.username || parsed.password) return false;
+    if (isBlockedInternalHost(parsed.hostname)) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// ─── 6. Timing-Safe Comparison ────────────────────────────────────────────────
+
 export function timingSafeCompare(
   a: string | null | undefined,
   b: string | null | undefined
@@ -236,7 +493,6 @@ export function timingSafeCompare(
   const bufA = Buffer.from(a, "utf8");
   const bufB = Buffer.from(b, "utf8");
   if (bufA.length !== bufB.length) {
-    // Perform dummy constant-time comparison to prevent length timing leakage
     crypto.timingSafeEqual(bufA, bufA);
     return false;
   }

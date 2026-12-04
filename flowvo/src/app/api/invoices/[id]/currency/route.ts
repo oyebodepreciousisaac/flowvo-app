@@ -3,6 +3,7 @@ import { getCurrentSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { isSameOrigin } from "@/lib/security";
 import { convertCurrency, SUPPORTED_CURRENCIES } from "@/lib/currency";
+import { computeQuoteTotals } from "@/lib/quote-pricing";
 
 export async function PATCH(
   request: NextRequest,
@@ -38,6 +39,13 @@ export async function PATCH(
     return NextResponse.json({ error: "Invoice not found" }, { status: 404 });
   }
 
+  if (invoice.status === "PAID") {
+    return NextResponse.json(
+      { error: "Paid invoices cannot change currency or amounts." },
+      { status: 409 }
+    );
+  }
+
   const oldCurrency = (invoice.currency || "NGN").toUpperCase();
   if (oldCurrency === targetCurrency) {
     return NextResponse.json({ success: true, invoice });
@@ -45,29 +53,55 @@ export async function PATCH(
 
   let newTotal = invoice.total;
   let newSubtotal = invoice.subtotal;
-
-  if (convertAmount) {
-    newTotal = convertCurrency(invoice.total, oldCurrency, targetCurrency);
-    newSubtotal = convertCurrency(invoice.subtotal, oldCurrency, targetCurrency);
-  }
-
-  // Also convert line items if valid JSON
+  let newDiscount = invoice.discountPence;
+  let newTax = invoice.taxPence;
+  let newDelivery = invoice.deliveryFeePence;
   let newLineItems = invoice.lineItems;
+
   if (convertAmount) {
+    newDiscount = convertCurrency(invoice.discountPence, oldCurrency, targetCurrency);
+    newDelivery = convertCurrency(invoice.deliveryFeePence, oldCurrency, targetCurrency);
+
+    let computedFromItems = false;
     try {
       const parsed = JSON.parse(invoice.lineItems);
-      if (Array.isArray(parsed)) {
-        const updatedItems = parsed.map(
-          (item: { unitPricePence?: number; lineTotalPence?: number; [key: string]: unknown }) => ({
-            ...item,
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        const convertedItems = parsed.map(
+          (item: {
+            id?: string;
+            description?: string;
+            quantity?: number;
+            unitPricePence?: number;
+            [key: string]: unknown;
+          }) => ({
+            id: typeof item.id === "string" ? item.id : undefined,
+            description: typeof item.description === "string" ? item.description : "Item",
+            quantity: typeof item.quantity === "number" && item.quantity > 0 ? item.quantity : 1,
             unitPricePence: convertCurrency(item.unitPricePence || 0, oldCurrency, targetCurrency),
-            lineTotalPence: convertCurrency(item.lineTotalPence || 0, oldCurrency, targetCurrency),
           })
         );
-        newLineItems = JSON.stringify(updatedItems);
+        const totals = computeQuoteTotals({
+          lineItems: convertedItems,
+          discountPence: newDiscount,
+          taxRateBps: invoice.taxRateBps,
+          deliveryFeePence: newDelivery,
+        });
+        newLineItems = JSON.stringify(totals.lineItems);
+        newSubtotal = totals.subtotal;
+        newDiscount = totals.discountPence;
+        newTax = totals.taxPence;
+        newDelivery = totals.deliveryFeePence;
+        newTotal = totals.total;
+        computedFromItems = true;
       }
     } catch {
-      // Keep existing lineItems if parse fails
+      // Fallback below
+    }
+
+    if (!computedFromItems) {
+      newSubtotal = convertCurrency(invoice.subtotal, oldCurrency, targetCurrency);
+      newTax = convertCurrency(invoice.taxPence, oldCurrency, targetCurrency);
+      newTotal = convertCurrency(invoice.total, oldCurrency, targetCurrency);
     }
   }
 
@@ -77,6 +111,9 @@ export async function PATCH(
       currency: targetCurrency,
       total: newTotal,
       subtotal: newSubtotal,
+      discountPence: newDiscount,
+      taxPence: newTax,
+      deliveryFeePence: newDelivery,
       lineItems: newLineItems,
       // Clear cached gateway payment link/reference so next dispatch generates one in the new currency
       paymentLinkUrl: null,

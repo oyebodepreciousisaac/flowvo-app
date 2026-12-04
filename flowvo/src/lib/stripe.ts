@@ -14,32 +14,18 @@ export interface InitializeStripeCheckoutOptions {
 export interface StripeSessionResponse {
   id?: string;
   url?: string;
-  payment_status?: string;
-  status?: string;
-  amount_total?: number;
-  currency?: string;
-  client_reference_id?: string | null;
-  metadata?: Record<string, string>;
-  error?: {
-    message: string;
-  };
+  error?: { message?: string };
 }
 
-export async function retrieveStripeCheckoutSession(
-  sessionId: string,
-  secretKey: string
-): Promise<StripeSessionResponse> {
-  const res = await fetch(
-    `https://api.stripe.com/v1/checkout/sessions/${encodeURIComponent(sessionId)}`,
-    {
-      method: "GET",
-      headers: {
-        Authorization: `Bearer ${secretKey.trim()}`,
-      },
-    }
-  );
-
-  return res.json();
+export interface StripeCheckoutSessionRetrieveResponse {
+  id?: string;
+  payment_status?: string;
+  status?: string;
+  amount_total?: number | null;
+  currency?: string | null;
+  client_reference_id?: string | null;
+  metadata?: Record<string, string>;
+  error?: { message?: string };
 }
 
 export function getEffectiveStripeSecretKey(customKey?: string | null): string {
@@ -52,10 +38,6 @@ export function getEffectiveStripePublishableKey(customKey?: string | null): str
   return process.env.STRIPE_PUBLISHABLE_KEY || "";
 }
 
-/**
- * Initialize a Stripe Checkout Session for an invoice.
- * Supports Card, Apple Pay, Google Pay, SEPA, BACS, etc.
- */
 export async function createStripeCheckoutSession(
   opts: InitializeStripeCheckoutOptions
 ): Promise<StripeSessionResponse> {
@@ -67,7 +49,6 @@ export async function createStripeCheckoutSession(
   params.append("success_url", successUrl);
   params.append("cancel_url", cancelUrl);
 
-  // Line item
   params.append("line_items[0][price_data][currency]", currency.toLowerCase());
   params.append("line_items[0][price_data][unit_amount]", String(amountInCents));
   params.append("line_items[0][price_data][product_data][name]", `Invoice ${invoiceNumber}`);
@@ -76,6 +57,7 @@ export async function createStripeCheckoutSession(
   if (metadata) {
     for (const [key, val] of Object.entries(metadata)) {
       params.append(`metadata[${key}]`, String(val));
+      params.append(`payment_intent_data[metadata][${key}]`, String(val));
     }
   }
 
@@ -86,20 +68,35 @@ export async function createStripeCheckoutSession(
       "Content-Type": "application/x-www-form-urlencoded",
     },
     body: params.toString(),
+    signal: AbortSignal.timeout(10_000),
   });
 
   return res.json();
 }
 
-/**
- * Test if a Stripe Secret Key is valid by calling the Stripe balance endpoint.
- */
+export async function retrieveStripeCheckoutSession(
+  sessionId: string,
+  secretKey: string
+): Promise<StripeCheckoutSessionRetrieveResponse> {
+  const res = await fetch(
+    `https://api.stripe.com/v1/checkout/sessions/${encodeURIComponent(sessionId)}`,
+    {
+      headers: {
+        Authorization: `Bearer ${secretKey.trim()}`,
+      },
+      signal: AbortSignal.timeout(10_000),
+    }
+  );
+  return res.json();
+}
+
 export async function testStripeKey(secretKey: string): Promise<{ valid: boolean; error?: string }> {
   try {
     const res = await fetch("https://api.stripe.com/v1/balance", {
       headers: {
         Authorization: `Bearer ${secretKey.trim()}`,
       },
+      signal: AbortSignal.timeout(10_000),
     });
 
     if (res.status === 401 || res.status === 403) {
@@ -113,7 +110,7 @@ export async function testStripeKey(secretKey: string): Promise<{ valid: boolean
 }
 
 /**
- * Verify Stripe webhook signature (v1 HMAC-SHA256 timestamped).
+ * Verify Stripe webhook signature (v1 HMAC-SHA256 timestamped, supporting multiple rotated v1 tags).
  */
 export function verifyStripeWebhookSignature(
   rawBody: string,
@@ -122,18 +119,23 @@ export function verifyStripeWebhookSignature(
 ): boolean {
   if (!signatureHeader || !webhookSecret) return false;
 
-  const parts = signatureHeader.split(",");
+  const parts = signatureHeader.split(",").map((p) => p.trim());
   const timestampPart = parts.find((p) => p.startsWith("t="));
-  const sigPart = parts.find((p) => p.startsWith("v1="));
+  const v1Signatures = parts
+    .filter((p) => p.startsWith("v1="))
+    .map((p) => p.slice(3).trim())
+    .filter(Boolean);
 
-  if (!timestampPart || !sigPart) return false;
+  if (!timestampPart || v1Signatures.length === 0) return false;
 
-  const timestamp = timestampPart.slice(2);
-  const signature = sigPart.slice(3);
+  const timestamp = timestampPart.slice(2).trim();
+  if (!/^\d+$/.test(timestamp)) return false;
 
-  // Check timestamp drift (5 minutes maximum)
-  const timeDiff = Math.abs(Date.now() / 1000 - Number(timestamp));
-  if (timeDiff > 300) return false;
+  const timestampNum = Number(timestamp);
+  if (!Number.isFinite(timestampNum) || timestampNum <= 0) return false;
+
+  const timeDiff = Math.abs(Date.now() / 1000 - timestampNum);
+  if (!Number.isFinite(timeDiff) || timeDiff > 300) return false;
 
   const signedPayload = `${timestamp}.${rawBody}`;
   const expectedSignature = crypto
@@ -141,15 +143,23 @@ export function verifyStripeWebhookSignature(
     .update(signedPayload, "utf8")
     .digest("hex");
 
-  try {
-    const sigBuf = Buffer.from(signature, "hex");
-    const expBuf = Buffer.from(expectedSignature, "hex");
-    if (sigBuf.length !== expBuf.length) {
-      crypto.timingSafeEqual(expBuf, expBuf);
-      return false;
+  const expBuf = Buffer.from(expectedSignature, "hex");
+  let matched = false;
+
+  for (const sig of v1Signatures) {
+    try {
+      const sigBuf = Buffer.from(sig, "hex");
+      if (sigBuf.length === expBuf.length && sigBuf.length > 0) {
+        if (crypto.timingSafeEqual(sigBuf, expBuf)) {
+          matched = true;
+        }
+      } else {
+        crypto.timingSafeEqual(expBuf, expBuf);
+      }
+    } catch {
+      // ignore invalid hex format on candidate signature
     }
-    return crypto.timingSafeEqual(sigBuf, expBuf);
-  } catch {
-    return false;
   }
+
+  return matched;
 }

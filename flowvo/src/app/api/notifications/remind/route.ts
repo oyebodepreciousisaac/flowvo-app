@@ -2,8 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getCurrentSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { isSameOrigin } from "@/lib/security";
+import { getCanonicalOrigin, isSameOrigin } from "@/lib/security";
 import { formatAmount } from "@/lib/currency";
+import { getPublicInvoicePath } from "@/lib/invoice";
 import { sendEmail } from "@/lib/email";
 import { parseBusinessBankDetails } from "@/lib/bank-details";
 import { invoiceEmailHtml, invoiceEmailText } from "@/lib/email-templates/invoice-email";
@@ -41,7 +42,7 @@ export async function POST(request: NextRequest) {
 
   const { type, targetId, channel } = parsed.data;
   const businessId = session.user.businessId;
-  const origin = request.nextUrl.origin || process.env.NEXTAUTH_URL || "http://localhost:3000";
+  const origin = getCanonicalOrigin(request.nextUrl.origin);
 
   if (type === "invoice") {
     const invoice = await prisma.invoice.findFirst({
@@ -63,7 +64,7 @@ export async function POST(request: NextRequest) {
       month: "short",
       year: "numeric",
     });
-    const viewInvoiceUrl = `${origin}/invoices/view/${invoice.id}`;
+    const viewInvoiceUrl = `${origin}${getPublicInvoicePath(invoice)}`;
 
     if (channel === "whatsapp") {
       const phone = invoice.lead?.phone;
@@ -157,7 +158,7 @@ export async function POST(request: NextRequest) {
 
     if (!emailRes.success) {
       return NextResponse.json(
-        { error: emailRes.error || "Failed to send reminder email" },
+        { error: "Failed to send reminder email. Please check email settings." },
         { status: 500 }
       );
     }
@@ -189,6 +190,13 @@ export async function POST(request: NextRequest) {
 
   if (!quote) {
     return NextResponse.json({ error: "Quote not found" }, { status: 404 });
+  }
+
+  if (quote.status !== "SENT") {
+    return NextResponse.json(
+      { error: "Only sent quotes awaiting reply can receive a follow-up reminder." },
+      { status: 409 }
+    );
   }
 
   const currency = (quote.currency || quote.business.currency || "NGN").toUpperCase();
@@ -250,7 +258,7 @@ export async function POST(request: NextRequest) {
 
   if (!emailRes.success) {
     return NextResponse.json(
-      { error: emailRes.error || "Failed to send quote follow-up email" },
+      { error: "Failed to send quote follow-up email. Please check email settings." },
       { status: 500 }
     );
   }

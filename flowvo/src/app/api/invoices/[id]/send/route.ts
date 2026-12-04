@@ -2,11 +2,12 @@ import { NextRequest, NextResponse } from "next/server";
 import { getCurrentSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { sendEmail } from "@/lib/email";
-import { isSameOrigin, decryptField } from "@/lib/security";
+import { isSameOrigin, decryptField, getCanonicalOrigin } from "@/lib/security";
 import { invoiceEmailHtml, invoiceEmailText } from "@/lib/email-templates/invoice-email";
 import { parseBusinessBankDetails } from "@/lib/bank-details";
 import { LineItem } from "@/lib/email-templates/quote-email";
 import { formatAmount } from "@/lib/currency";
+import { generateInvoiceToken, getPublicInvoicePath } from "@/lib/invoice";
 import { initializePaystackTransaction, getEffectivePaystackSecretKey } from "@/lib/paystack";
 import { createStripeCheckoutSession, getEffectiveStripeSecretKey } from "@/lib/stripe";
 
@@ -39,8 +40,17 @@ export async function POST(
     return NextResponse.json({ error: "Invoice not found" }, { status: 404 });
   }
 
+  if (invoice.status === "PAID") {
+    return NextResponse.json(
+      { error: "This invoice is already paid and cannot be re-sent as unpaid." },
+      { status: 409 }
+    );
+  }
+
+  const ensuredInvoiceToken = invoice.invoiceToken || generateInvoiceToken();
+  const publicPath = getPublicInvoicePath({ id: invoice.id, invoiceToken: ensuredInvoiceToken });
   const currency = (invoice.currency || invoice.business.currency || "NGN").toUpperCase();
-  const origin = request.nextUrl.origin || process.env.NEXTAUTH_URL || "http://localhost:3000";
+  const origin = getCanonicalOrigin(request.nextUrl.origin);
 
   let paymentLinkUrl = invoice.paymentLinkUrl;
   let paymentReference = invoice.paymentReference;
@@ -63,7 +73,7 @@ export async function POST(
             currency,
             reference: ref,
             subaccount: subaccountCode,
-            callbackUrl: `${origin}/invoices/view/${invoice.id}?paid=true`,
+            callbackUrl: `${origin}${publicPath}?paid=true`,
             metadata: {
               invoiceId: invoice.id,
               invoiceNumber: invoice.invoiceNumber,
@@ -90,8 +100,8 @@ export async function POST(
             amountInCents: invoice.total,
             currency,
             invoiceNumber: invoice.invoiceNumber,
-            successUrl: `${origin}/invoices/view/${invoice.id}?paid=true&session_id={CHECKOUT_SESSION_ID}`,
-            cancelUrl: `${origin}/invoices/view/${invoice.id}?canceled=true`,
+            successUrl: `${origin}${publicPath}?paid=true&session_id={CHECKOUT_SESSION_ID}`,
+            cancelUrl: `${origin}${publicPath}?canceled=true`,
             metadata: {
               invoiceId: invoice.id,
               businessId: invoice.businessId,
@@ -127,7 +137,7 @@ export async function POST(
   }
 
   const formattedTotal = formatAmount(invoice.total, currency);
-  const viewInvoiceUrl = `${origin}/invoices/view/${invoice.id}`;
+  const viewInvoiceUrl = `${origin}${publicPath}`;
 
   const bankDetails = parseBusinessBankDetails(invoice.business);
 
@@ -142,6 +152,10 @@ export async function POST(
       to: invoice.customerEmail,
       replyTo: invoice.business.email,
       fromName: invoice.business.name,
+      tags: [
+        { name: "invoiceId", value: invoice.id },
+        { name: "businessId", value: invoice.businessId },
+      ],
       subject: `Invoice ${invoice.invoiceNumber} from ${invoice.business.name} — ${formattedTotal}`,
       html: invoiceEmailHtml({
         invoiceNumber: invoice.invoiceNumber,
@@ -184,12 +198,20 @@ export async function POST(
     emailError = emailRes.error || null;
   }
 
-  // Update status and payment links in DB
+  // Update status only when sent/shared; preserve existing status if email delivery failed
+  const nextStatus =
+    channel === "whatsapp" || emailSuccess
+      ? invoice.status === "OVERDUE"
+        ? "OVERDUE"
+        : "SENT"
+      : invoice.status;
+
   const updatedInvoice = await prisma.invoice.update({
     where: { id: invoice.id },
     data: {
-      status: "SENT",
-      sentAt: new Date(),
+      status: nextStatus,
+      ...(invoice.invoiceToken ? {} : { invoiceToken: ensuredInvoiceToken }),
+      ...(channel === "whatsapp" || emailSuccess ? { sentAt: invoice.sentAt || new Date() } : {}),
       emailDeliveryStatus: channel === "whatsapp" ? "NOT_SENT" : emailSuccess ? "DELIVERED" : "PENDING",
       currency,
       ...(paymentLinkUrl ? { paymentLinkUrl } : {}),

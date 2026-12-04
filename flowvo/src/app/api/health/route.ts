@@ -10,9 +10,9 @@ export async function GET() {
       timestamp: new Date().toISOString(),
     });
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : String(error);
+    console.error("[health] DB connectivity error:", error instanceof Error ? error.message : String(error));
     return NextResponse.json(
-      { status: "error", db: "disconnected", error: message, timestamp: new Date().toISOString() },
+      { status: "error", db: "disconnected", timestamp: new Date().toISOString() },
       { status: 503 }
     );
   }

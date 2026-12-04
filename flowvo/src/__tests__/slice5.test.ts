@@ -204,7 +204,15 @@ describe("Slice 5: Resend Bounce Webhook", () => {
 
     const req = new NextRequest("http://localhost:3000/api/webhooks/resend", {
       method: "POST",
-      body: JSON.stringify(webhookPayload),
+      body: JSON.stringify({
+        type: "email.bounced",
+        created_at: new Date().toISOString(),
+        data: {
+          to: [bouncedCustomerEmail],
+          tags: { invoiceId: invoice.id, businessId },
+          subject: "Invoice INV-999",
+        },
+      }),
       headers: { "Content-Type": "application/json" },
     });
 

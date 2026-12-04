@@ -98,7 +98,7 @@ Active order/project/job created when a quote is accepted.
 ### 2.6 `Invoice`
 Invoices auto-created on acceptance (`ON_ACCEPT` -> `FULL`, `SPLIT` -> `DEPOSIT`), auto-drafted on job completion (`ON_COMPLETE` -> `FULL`, `SPLIT` -> `BALANCE`), or created directly via `POST /api/invoices`.
 
-- Fields: `id`, `jobId?`, `quoteId?`, `leadId?`, `businessId`, `customerName`, `customerEmail`, `invoiceNumber` (`INV-001` etc.), `lineItems` (JSON stringified), `subtotal`, `discountPence`, `taxRateBps`, `taxPence`, `deliveryFeePence`, `total`, `currency`, `paymentPhase` (`@default("FULL")`: `"FULL"` \| `"DEPOSIT"` \| `"BALANCE"`), `notes?`, `paymentLinkUrl?`, `paymentReference?` (`@unique`), `gatewayPaymentId?`, `status` (`DRAFT` | `SENT` | `PAID` | `OVERDUE`), `sentAt?`, `paidAt?`, `dueDate`, `emailDeliveryStatus` (`PENDING` | `DELIVERED` | `BOUNCED`).
+- Fields: `id`, `jobId?`, `quoteId?`, `leadId?`, `businessId`, `customerName`, `customerEmail`, `invoiceNumber` (`INV-001` etc.), `invoiceToken?` (`@unique`, 256-bit capability token for customer view/print portals), `lineItems` (JSON stringified), `subtotal`, `discountPence`, `taxRateBps`, `taxPence`, `deliveryFeePence`, `total`, `currency`, `paymentPhase` (`@default("FULL")`: `"FULL"` \| `"DEPOSIT"` \| `"BALANCE"`), `notes?`, `paymentLinkUrl?`, `paymentReference?` (`@unique`), `gatewayPaymentId?`, `status` (`DRAFT` | `SENT` | `PAID` | `OVERDUE`), `sentAt?`, `paidAt?`, `dueDate`, `emailDeliveryStatus` (`PENDING` | `DELIVERED` | `BOUNCED`).
 
 ### 2.7 `ReviewRequest` & `ActivityLog`
 - `ReviewRequest`: `id`, `invoiceId`, `jobId?`, `businessId`, `customerName`, `customerEmail`, `status` (`PENDING` | `SENT` | `REMINDER_SENT`), `sentAt?`, `reminderSentAt?`, `unsubscribeToken` (`@unique`), `unsubscribedAt?`.

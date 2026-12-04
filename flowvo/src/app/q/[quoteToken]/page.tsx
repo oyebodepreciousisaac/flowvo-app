@@ -5,7 +5,8 @@ import { prisma } from "@/lib/prisma";
 import { StatusChip } from "@/components/ui/StatusChip";
 import { LineItem } from "@/lib/email-templates/quote-email";
 import { formatAmount } from "@/lib/currency";
-import { getNextInvoiceNumber } from "@/lib/invoice";
+import { generateInvoiceToken, getNextInvoiceNumber } from "@/lib/invoice";
+import { getCanonicalOrigin } from "@/lib/security";
 import { generateInvoicePaymentLink, verifyAndConfirmInvoiceReturnPayment } from "@/lib/invoice-payment";
 import { parseBusinessBankDetails } from "@/lib/bank-details";
 import { computeDepositSplit } from "@/lib/quote-pricing";
@@ -57,7 +58,7 @@ export default async function PublicQuotePage({ params, searchParams }: PageProp
   const { quoteToken } = await params;
   const search = searchParams ? await searchParams : {};
   const isPaidReturn = search.paid === "true";
-  const origin = process.env.NEXTAUTH_URL || "http://localhost:3000";
+  const origin = getCanonicalOrigin();
 
   const quote = await prisma.quote.findUnique({
     where: { quoteToken },
@@ -135,6 +136,7 @@ export default async function PublicQuotePage({ params, searchParams }: PageProp
           customerName: quote.lead.customerName,
           customerEmail: quote.lead.email,
           invoiceNumber,
+          invoiceToken: generateInvoiceToken(),
           lineItems: isSplit
             ? JSON.stringify([
                 {
@@ -202,6 +204,7 @@ export default async function PublicQuotePage({ params, searchParams }: PageProp
 
   const initialPaymentInfo: PaymentInfo = {
     invoiceId: invoice?.id || null,
+    invoiceToken: invoice?.invoiceToken || null,
     invoiceNumber: invoice?.invoiceNumber || null,
     invoiceStatus: invoice?.status || "SENT",
     paymentPhase: invoice?.paymentPhase || (quote.billingMode === "SPLIT" ? "DEPOSIT" : "FULL"),

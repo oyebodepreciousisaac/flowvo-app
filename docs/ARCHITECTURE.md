@@ -29,8 +29,8 @@ Settlevo avoids both rigid trades-only workflows and bloated enterprise CRM/POS 
 |  +------------------------+  +------------------------+  +---------------------------+  |
 |  | Landing & Public Link  |  | Customer Portals       |  | Operator Workspace (PWA)  |  |
 |  | /  |  /enquiry/[slug]  |  | /q/[token]             |  | Dashboard, Requests,      |  |
-|  |                        |  | /invoices/view/[id]    |  | Quotes, Work, Invoices,   |  |
-|  +-----------+------------+  | /invoices/[id]/print   |  | Reports, Settings         |  |
+|  |                        |  | /invoices/view/[token] |  | Quotes, Work, Invoices,   |  |
+|  +-----------+------------+  | /invoices/[token]/print|  | Reports, Settings         |  |
 |              |               +-----------+------------+  +-------------+-------------+  |
 +--------------|---------------------------|-----------------------------|----------------+
                | HTTPS                     | HTTPS                       | HTTPS

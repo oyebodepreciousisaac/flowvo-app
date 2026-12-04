@@ -2,7 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { getCurrentSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { createPaystackSubaccount, resolvePaystackAccountNumber } from "@/lib/paystack";
-import { isSameOrigin, encryptField } from "@/lib/security";
+import { encryptField, getClientIp, isSameOrigin, rateLimit } from "@/lib/security";
+
+const SUBACCOUNT_LIMIT = 10;
+const SUBACCOUNT_WINDOW_MS = 60 * 60 * 1000;
 
 export async function POST(request: NextRequest) {
   if (!isSameOrigin(request)) {
@@ -12,6 +15,19 @@ export async function POST(request: NextRequest) {
   const session = await getCurrentSession();
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const ip = getClientIp(request);
+  const { allowed, retryAfterMs } = rateLimit(
+    `subaccount:${session.user.businessId}:${ip}`,
+    SUBACCOUNT_LIMIT,
+    SUBACCOUNT_WINDOW_MS
+  );
+  if (!allowed) {
+    return NextResponse.json(
+      { error: "Too many payout account link attempts. Please try again later." },
+      { status: 429, headers: { "Retry-After": String(Math.ceil(retryAfterMs / 1000)) } }
+    );
   }
 
   let body: unknown;
@@ -73,8 +89,11 @@ export async function POST(request: NextRequest) {
       );
     }
   } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : "Error connecting to Paystack API.";
-    return NextResponse.json({ error: msg }, { status: 500 });
+    console.error("[subaccount] Paystack connection failed:", err instanceof Error ? err.message : String(err));
+    return NextResponse.json(
+      { error: "Could not connect to Paystack right now. Please try again." },
+      { status: 500 }
+    );
   }
 
   // 3. Structured bank details formatted for invoice print / email

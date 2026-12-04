@@ -2,10 +2,12 @@ import React from "react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import Link from "next/link";
+import { getCurrentSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { decryptField } from "@/lib/security";
+import { getCanonicalOrigin } from "@/lib/security";
 import { formatAmount } from "@/lib/currency";
 import { parseBusinessBankDetails } from "@/lib/bank-details";
+import { getPublicInvoicePrintPath } from "@/lib/invoice";
 import { verifyAndConfirmInvoiceReturnPayment } from "@/lib/invoice-payment";
 import { LineItem } from "@/lib/email-templates/quote-email";
 import { StatusChip } from "@/components/ui/StatusChip";
@@ -33,12 +35,35 @@ interface PageProps {
   }>;
 }
 
+async function resolvePublicOrOwnerInvoice(tokenOrId: string) {
+  let invoice = await prisma.invoice.findUnique({
+    where: { invoiceToken: tokenOrId },
+    include: {
+      business: true,
+      lead: true,
+      job: true,
+    },
+  });
+
+  if (!invoice) {
+    const session = await getCurrentSession();
+    if (session) {
+      invoice = await prisma.invoice.findFirst({
+        where: { id: tokenOrId, businessId: session.user.businessId },
+        include: {
+          business: true,
+          lead: true,
+          job: true,
+        },
+      });
+    }
+  }
+  return invoice;
+}
+
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { id } = await params;
-  const invoice = await prisma.invoice.findUnique({
-    where: { id },
-    include: { business: true },
-  });
+  const invoice = await resolvePublicOrOwnerInvoice(id);
 
   if (!invoice) return { title: "Invoice — Settlevo" };
 
@@ -53,14 +78,7 @@ export default async function PublicInvoiceViewPage({ params, searchParams }: Pa
   const search = searchParams ? await searchParams : {};
   const isPaidReturn = search.paid === "true";
 
-  const invoice = await prisma.invoice.findUnique({
-    where: { id },
-    include: {
-      business: true,
-      lead: true,
-      job: true,
-    },
-  });
+  const invoice = await resolvePublicOrOwnerInvoice(id);
 
   if (!invoice) {
     notFound();
@@ -69,7 +87,7 @@ export default async function PublicInvoiceViewPage({ params, searchParams }: Pa
   // Verify gateway settlement server-side before marking paid (never trust ?paid=true alone)
   let effectiveStatus = invoice.status;
   let effectivePaidAt = invoice.paidAt;
-  const origin = process.env.NEXTAUTH_URL || "http://localhost:3000";
+  const origin = getCanonicalOrigin();
 
   if (isPaidReturn && invoice.status !== "PAID") {
     try {
@@ -149,7 +167,7 @@ export default async function PublicInvoiceViewPage({ params, searchParams }: Pa
           </div>
 
           <Link
-            href={`/invoices/${invoice.id}/print`}
+            href={getPublicInvoicePrintPath(invoice)}
             target="_blank"
             rel="noopener noreferrer"
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] hover:bg-[var(--color-surface-muted)] text-[var(--color-text)] font-medium transition-colors shadow-2xs"
@@ -369,6 +387,7 @@ export default async function PublicInvoiceViewPage({ params, searchParams }: Pa
           <div className="pt-2">
             <CustomerInvoicePaymentCard
               invoiceId={invoice.id}
+              invoiceToken={invoice.invoiceToken}
               invoiceNumber={invoice.invoiceNumber}
               customerName={invoice.customerName}
               totalFormatted={totalFormatted}

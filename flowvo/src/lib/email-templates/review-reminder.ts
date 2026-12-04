@@ -1,4 +1,4 @@
-import { escapeHtml } from "@/lib/security";
+import { escapeHtml, escapeSafeHref } from "@/lib/security";
 
 export interface ReviewReminderEmailProps {
   customerName: string;
@@ -16,6 +16,8 @@ export function reviewReminderHtml({
 }: ReviewReminderEmailProps): string {
   const safeBusinessName = escapeHtml(businessName);
   const firstName = escapeHtml(customerName.split(" ")[0] || "there");
+  const safeReviewHref = escapeSafeHref(googleReviewUrl);
+  const safeUnsubscribeHref = escapeSafeHref(unsubscribeUrl);
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -43,7 +45,7 @@ export function reviewReminderHtml({
     </p>
 
     <div style="text-align: center; margin: 28px 0;">
-      <a href="${googleReviewUrl}" target="_blank" rel="noopener noreferrer" style="display: inline-block; background-color: #1e7a6a; color: #ffffff; text-decoration: none; font-size: 15px; font-weight: 600; padding: 12px 24px; border-radius: 6px; box-shadow: 0 1px 3px rgba(0,0,0,0.1);">
+      <a href="${safeReviewHref}" target="_blank" rel="noopener noreferrer" style="display: inline-block; background-color: #1e7a6a; color: #ffffff; text-decoration: none; font-size: 15px; font-weight: 600; padding: 12px 24px; border-radius: 6px; box-shadow: 0 1px 3px rgba(0,0,0,0.1);">
         ★ Leave a quick Google review
       </a>
     </div>
@@ -51,13 +53,13 @@ export function reviewReminderHtml({
     <p style="margin: 0 0 24px; font-size: 14px; color: #4a5150;">
       Thank you for supporting our business,
       <br>
-      <strong>${businessName}</strong>
+      <strong>${safeBusinessName}</strong>
     </p>
 
     <hr style="border: none; border-top: 1px solid #e5e7eb; margin: 24px 0 16px;">
 
     <p style="margin: 0; font-size: 12px; color: #7a8580; text-align: center;">
-      Not interested? <a href="${unsubscribeUrl}" style="color: #4a5150; text-decoration: underline;">Click here</a> to unsubscribe from future review requests.
+      Not interested? <a href="${safeUnsubscribeHref}" style="color: #4a5150; text-decoration: underline;">Click here</a> to unsubscribe from future review requests.
     </p>
   </div>
 </body>

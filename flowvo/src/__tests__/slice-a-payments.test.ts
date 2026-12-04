@@ -239,7 +239,7 @@ describe("Slice A: Idempotent Payment Success Processing", () => {
     expect(result.ok).toBe(true);
     expect(updateSpy).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: "inv-test-slice-a" },
+        where: expect.objectContaining({ id: "inv-test-slice-a" }),
         data: expect.objectContaining({
           status: "PAID",
           paymentReference: "REF_PAYSTACK_001",

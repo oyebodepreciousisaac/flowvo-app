@@ -55,7 +55,7 @@ const securityHeaders = [
       "font-src 'self' https://fonts.gstatic.com",
       "frame-src 'self' https://challenges.cloudflare.com https://js.stripe.com https://checkout.paystack.com",
       "img-src 'self' data: https:",
-      "connect-src 'self' https://api.paystack.co https://api.stripe.com",
+      "connect-src 'self' https://api.paystack.co https://api.stripe.com https://challenges.cloudflare.com",
       "worker-src 'self'",
       "manifest-src 'self'",
       "object-src 'none'",
@@ -103,6 +103,24 @@ const nextConfig: NextConfig = {
         // Apply security headers to all routes
         source: "/(.*)",
         headers: securityHeaders,
+      },
+      {
+        source: "/api/(.*)",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "no-store, private, max-age=0",
+          },
+        ],
+      },
+      {
+        source: "/(dashboard|admin|settings|leads|quotes|jobs|invoices|reports)(/.*)?",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "no-store, private, max-age=0",
+          },
+        ],
       },
     ];
   },

@@ -2,13 +2,16 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getCurrentSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { isSameOrigin, decryptField } from "@/lib/security";
+import { decryptField, getClientIp, isSameOrigin, rateLimit } from "@/lib/security";
 import { testPaystackKey } from "@/lib/paystack";
 import { testStripeKey } from "@/lib/stripe";
 
+const PAYMENT_TEST_LIMIT = 15;
+const PAYMENT_TEST_WINDOW_MS = 15 * 60 * 1000;
+
 const testSchema = z.object({
   gateway: z.enum(["PAYSTACK", "STRIPE"]),
-  secretKey: z.string().min(5, "Secret key is required"),
+  secretKey: z.string().min(5, "Secret key is required").max(250),
 });
 
 export async function POST(request: NextRequest) {
@@ -21,11 +24,24 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  const ip = getClientIp(request);
+  const { allowed, retryAfterMs } = rateLimit(
+    `payment-test:${session.user.businessId}:${ip}`,
+    PAYMENT_TEST_LIMIT,
+    PAYMENT_TEST_WINDOW_MS
+  );
+  if (!allowed) {
+    return NextResponse.json(
+      { ok: false, valid: false, error: "Too many key verification requests. Please wait a few minutes." },
+      { status: 429, headers: { "Retry-After": String(Math.ceil(retryAfterMs / 1000)) } }
+    );
+  }
+
   try {
     const body = await request.json();
     const parsed = testSchema.safeParse(body);
     if (!parsed.success) {
-      return NextResponse.json({ error: "Invalid test request", details: parsed.error.format() }, { status: 400 });
+      return NextResponse.json({ error: "Invalid test request" }, { status: 400 });
     }
 
     const { gateway, secretKey } = parsed.data;
@@ -34,6 +50,7 @@ export async function POST(request: NextRequest) {
     if (keyToTest === "PRESERVED") {
       const business = await prisma.business.findUnique({
         where: { id: session.user.businessId },
+        select: { paystackSecretKey: true, stripeSecretKey: true },
       });
       if (gateway === "PAYSTACK") {
         keyToTest = decryptField(business?.paystackSecretKey) || process.env.PAYSTACK_SECRET_KEY || "";
@@ -57,7 +74,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ ok: result.valid, valid: result.valid, error: result.error });
     }
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "Connection test failed";
-    return NextResponse.json({ ok: false, valid: false, error: message }, { status: 500 });
+    console.error("[payment-test] error:", err instanceof Error ? err.message : String(err));
+    return NextResponse.json(
+      { ok: false, valid: false, error: "Unable to verify payment gateway connection right now." },
+      { status: 500 }
+    );
   }
 }

@@ -180,6 +180,7 @@ model Invoice {
   customerName        String
   customerEmail       String
   invoiceNumber       String          // e.g. "INV-001"
+  invoiceToken        String?         @unique // 256-bit capability token for public customer invoice & receipt access
   lineItems           String          // JSON stringified
   subtotal            Int             // in pence/kobo/cents (smallest currency unit)
   discountPence       Int             @default(0)

@@ -3,7 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { sendEmail } from "@/lib/email";
 import { leadAcknowledgementHtml, leadAcknowledgementText } from "@/lib/email-templates/lead-ack";
-import { rateLimit, getClientIp } from "@/lib/security";
+import { escapeHtml, rateLimit, getClientIp } from "@/lib/security";
 import { sendPushNotificationToBusiness } from "@/lib/web-push";
 
 // ─── Rate limit: max 3 submissions per IP per hour per business
@@ -89,17 +89,20 @@ export async function POST(
           response: token,
           remoteip: ip,
         }),
+        signal: AbortSignal.timeout(8_000),
       });
       const outcome = await verifyRes.json();
-      if (!outcome.success) {
+      if (!verifyRes.ok || !outcome.success) {
         return NextResponse.json(
           { error: "Security check failed. Please refresh and try again." },
           { status: 400 }
         );
       }
     } catch {
-      // If external verification call fails, we log and proceed or reject
-      console.warn("Turnstile verification error");
+      return NextResponse.json(
+        { error: "Unable to verify security check right now. Please try again." },
+        { status: 503 }
+      );
     }
   }
 
@@ -134,12 +137,18 @@ export async function POST(
   });
 
   // Notify business owner via email & background Web Push
+  const safeCustomerName = escapeHtml(customerName);
+  const safeServiceType = escapeHtml(serviceType);
+  const safeDescription = escapeHtml(description);
+  const safePhone = escapeHtml(phone);
+  const safeEmail = escapeHtml(email);
+
   void sendEmail({
     to: business.email,
     replyTo: email,
     fromName: "Settlevo",
     subject: `New customer request from ${customerName} — ${serviceType}`,
-    html: `<p><strong>${customerName}</strong> sent a new request on Settlevo for <strong>${serviceType}</strong>.</p><p>${description}</p><p>Phone: ${phone}<br/>Email: ${email}</p>`,
+    html: `<p><strong>${safeCustomerName}</strong> sent a new request on Settlevo for <strong>${safeServiceType}</strong>.</p><p>${safeDescription}</p><p>Phone: ${safePhone}<br/>Email: ${safeEmail}</p>`,
     text: `${customerName} sent a new request for ${serviceType}: ${description} (Phone: ${phone}, Email: ${email})`,
   }).catch(() => {});
 

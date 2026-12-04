@@ -6,20 +6,22 @@ import { reviewRequestHtml, reviewRequestText } from "@/lib/email-templates/revi
 import { formatAmount } from "@/lib/currency";
 import { getEffectivePaystackSecretKey, initializePaystackTransaction, verifyPaystackTransaction } from "@/lib/paystack";
 import { getEffectiveStripeSecretKey, createStripeCheckoutSession, retrieveStripeCheckoutSession } from "@/lib/stripe";
-import { decryptField } from "@/lib/security";
+import { decryptField, getCanonicalOrigin } from "@/lib/security";
 import { sendPushNotificationToBusiness } from "@/lib/web-push";
+import { getPublicInvoicePath } from "@/lib/invoice";
 
 export async function processInvoicePaymentSuccess({
   invoiceId,
   gatewayPaymentId,
   paymentReference,
-  origin = "http://localhost:3000",
+  origin,
 }: {
   invoiceId: string;
   gatewayPaymentId?: string;
   paymentReference?: string;
   origin?: string;
 }) {
+  const safeOrigin = getCanonicalOrigin(origin);
   const invoice = await prisma.invoice.findUnique({
     where: { id: invoiceId },
     include: {
@@ -39,15 +41,28 @@ export async function processInvoicePaymentSuccess({
     return { ok: true, alreadyPaid: true, invoice };
   }
 
-  const updatedInvoice = await prisma.invoice.update({
-    where: { id: invoice.id },
-    data: {
-      status: "PAID",
-      paidAt: invoice.paidAt || new Date(),
-      ...(gatewayPaymentId ? { gatewayPaymentId } : {}),
-      ...(paymentReference ? { paymentReference } : {}),
-    },
-  });
+  // Atomic DB-level transition lock: prevents concurrent webhook + return-URL double-processing
+  let updatedInvoice;
+  try {
+    updatedInvoice = await prisma.invoice.update({
+      where: {
+        id: invoice.id,
+        status: { not: "PAID" },
+      },
+      data: {
+        status: "PAID",
+        paidAt: invoice.paidAt || new Date(),
+        ...(gatewayPaymentId ? { gatewayPaymentId } : {}),
+        ...(paymentReference ? { paymentReference } : {}),
+      },
+    });
+  } catch (err: unknown) {
+    const code = typeof err === "object" && err !== null && "code" in err ? (err as { code?: string }).code : undefined;
+    if (code === "P2025") {
+      return { ok: true, alreadyPaid: true, invoice };
+    }
+    throw err;
+  }
 
   // Log activity
   await prisma.activityLog.create({
@@ -166,7 +181,7 @@ export async function processInvoicePaymentSuccess({
     });
   }
 
-  const unsubscribeUrl = `${origin}/unsubscribe/${reviewRequest.unsubscribeToken}`;
+  const unsubscribeUrl = `${safeOrigin}/unsubscribe/${reviewRequest.unsubscribeToken}`;
 
   const emailRes = await sendEmail({
     to: invoice.customerEmail,
@@ -240,6 +255,7 @@ export async function generateInvoicePaymentLink({
 }: {
   invoice: {
     id: string;
+    invoiceToken?: string | null;
     invoiceNumber: string;
     customerEmail: string;
     total: number;
@@ -277,6 +293,9 @@ export async function generateInvoicePaymentLink({
   let paymentReference = invoice.paymentReference || null;
   let gatewayPaymentId: string | null = null;
 
+  const defaultViewPath = getPublicInvoicePath(invoice);
+  const safeOrigin = getCanonicalOrigin(origin);
+
   if (gateway === "PAYSTACK" || (!business.paymentGateway && currency === "NGN")) {
     const customPaystackKey = business.paystackSecretKey
       ? decryptField(business.paystackSecretKey)
@@ -293,7 +312,7 @@ export async function generateInvoicePaymentLink({
           currency,
           reference: ref,
           subaccount: subaccountCode,
-          callbackUrl: `${origin}${callbackPath || `/invoices/view/${invoice.id}?paid=true`}`,
+          callbackUrl: `${safeOrigin}${callbackPath || `${defaultViewPath}?paid=true`}`,
           metadata: {
             invoiceId: invoice.id,
             invoiceNumber: invoice.invoiceNumber,
@@ -323,8 +342,8 @@ export async function generateInvoicePaymentLink({
           amountInCents: invoice.total,
           currency,
           invoiceNumber: invoice.invoiceNumber,
-          successUrl: `${origin}${callbackPath || `/invoices/view/${invoice.id}?paid=true`}&session_id={CHECKOUT_SESSION_ID}`,
-          cancelUrl: `${origin}${callbackPath || `/invoices/view/${invoice.id}?canceled=true`}`,
+          successUrl: `${safeOrigin}${callbackPath || `${defaultViewPath}?paid=true`}&session_id={CHECKOUT_SESSION_ID}`,
+          cancelUrl: `${safeOrigin}${callbackPath || `${defaultViewPath}?canceled=true`}`,
           metadata: {
             invoiceId: invoice.id,
             businessId: business.id,

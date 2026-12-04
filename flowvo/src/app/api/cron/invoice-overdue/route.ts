@@ -19,16 +19,15 @@ async function handleCron(request: NextRequest) {
   const providedSecret =
     authHeader?.replace(/^Bearer\s+/i, "") ?? xCronSecret;
 
-  if (cronSecret && (!providedSecret || !timingSafeCompare(providedSecret, cronSecret))) {
+  if (!cronSecret) {
+    if (process.env.NODE_ENV !== "test") {
+      return NextResponse.json(
+        { error: "CRON_SECRET not configured on server" },
+        { status: 500 }
+      );
+    }
+  } else if (!providedSecret || !timingSafeCompare(providedSecret, cronSecret)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-
-  // If in production and CRON_SECRET is not configured at all, protect it
-  if (!cronSecret && process.env.NODE_ENV === "production") {
-    return NextResponse.json(
-      { error: "CRON_SECRET not configured on server" },
-      { status: 500 }
-    );
   }
 
   // Query: status = SENT AND dueDate < NOW()

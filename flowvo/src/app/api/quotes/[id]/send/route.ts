@@ -3,7 +3,7 @@ import { getCurrentSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { sendEmail } from "@/lib/email";
 import { quoteEmailHtml, quoteEmailText, LineItem } from "@/lib/email-templates/quote-email";
-import { isSameOrigin } from "@/lib/security";
+import { getCanonicalOrigin, isSameOrigin } from "@/lib/security";
 import { formatAmount } from "@/lib/currency";
 
 export async function POST(
@@ -36,6 +36,13 @@ export async function POST(
     return NextResponse.json({ error: "Quote not found" }, { status: 404 });
   }
 
+  if (quote.status === "ACCEPTED" || quote.status === "DECLINED") {
+    return NextResponse.json(
+      { error: `Cannot resend a quote that has already been ${quote.status.toLowerCase()}.` },
+      { status: 409 }
+    );
+  }
+
   let channel = "email";
   try {
     const body = await request.json();
@@ -55,7 +62,7 @@ export async function POST(
   }
 
   // Build public accept URL
-  const origin = request.nextUrl.origin || "http://localhost:3000";
+  const origin = getCanonicalOrigin(request.nextUrl.origin);
   const acceptUrl = `${origin}/q/${quote.quoteToken}`;
   const quoteCurrency = (quote.currency || quote.business.currency || "NGN").toUpperCase();
 
@@ -105,17 +112,19 @@ export async function POST(
     emailError = emailRes.error || null;
   }
 
-  // Update Quote record
-  const updated = await prisma.quote.update({
-    where: { id: quote.id },
-    data: {
-      status: "SENT",
-      sentAt: new Date(),
-    },
-  });
+  // Update Quote record only when delivery succeeded or WhatsApp channel was chosen
+  const updated = emailSuccess
+    ? await prisma.quote.update({
+        where: { id: quote.id },
+        data: {
+          status: "SENT",
+          sentAt: quote.sentAt || new Date(),
+        },
+      })
+    : quote;
 
-  // Update Lead status to QUOTED
-  if (quote.lead.status !== "WON" && quote.lead.status !== "LOST") {
+  // Update Lead status to QUOTED only when quote was delivered
+  if (emailSuccess && quote.lead.status !== "WON" && quote.lead.status !== "LOST") {
     await prisma.lead.update({
       where: { id: quote.leadId },
       data: { status: "QUOTED" },

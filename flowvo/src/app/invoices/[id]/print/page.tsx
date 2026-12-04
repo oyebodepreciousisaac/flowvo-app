@@ -1,9 +1,8 @@
 import React from "react";
 import type { Metadata } from "next";
-import { notFound, redirect } from "next/navigation";
+import { notFound } from "next/navigation";
 import { getCurrentSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { decryptField } from "@/lib/security";
 import { formatAmount } from "@/lib/currency";
 import { parseBusinessBankDetails } from "@/lib/bank-details";
 import { LineItem } from "@/lib/email-templates/quote-email";
@@ -14,12 +13,35 @@ interface PageProps {
   params: Promise<{ id: string }>;
 }
 
+async function resolvePrintableInvoice(tokenOrId: string) {
+  let invoice = await prisma.invoice.findUnique({
+    where: { invoiceToken: tokenOrId },
+    include: {
+      business: true,
+      lead: true,
+      job: true,
+    },
+  });
+
+  if (!invoice) {
+    const session = await getCurrentSession();
+    if (session) {
+      invoice = await prisma.invoice.findFirst({
+        where: { id: tokenOrId, businessId: session.user.businessId },
+        include: {
+          business: true,
+          lead: true,
+          job: true,
+        },
+      });
+    }
+  }
+  return invoice;
+}
+
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { id } = await params;
-  const invoice = await prisma.invoice.findUnique({
-    where: { id },
-    select: { invoiceNumber: true, customerName: true },
-  });
+  const invoice = await resolvePrintableInvoice(id);
 
   return {
     title: invoice
@@ -31,14 +53,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 export default async function PrintableInvoicePage({ params }: PageProps) {
   const { id } = await params;
 
-  const invoice = await prisma.invoice.findUnique({
-    where: { id },
-    include: {
-      business: true,
-      lead: true,
-      job: true,
-    },
-  });
+  const invoice = await resolvePrintableInvoice(id);
 
   if (!invoice) {
     notFound();

@@ -139,6 +139,7 @@ export async function initializePaystackTransaction(
       "Content-Type": "application/json",
     },
     body: JSON.stringify(body),
+    signal: AbortSignal.timeout(10_000),
   });
 
   return res.json();
@@ -161,6 +162,7 @@ export async function verifyPaystackTransaction(
     headers: {
       Authorization: `Bearer ${key.trim()}`,
     },
+    signal: AbortSignal.timeout(10_000),
   });
 
   return res.json();
@@ -190,6 +192,7 @@ export async function resolvePaystackAccountNumber({
         headers: {
           Authorization: `Bearer ${key.trim()}`,
         },
+        signal: AbortSignal.timeout(10_000),
       }
     );
 
@@ -246,6 +249,7 @@ export async function createPaystackSubaccount({
       account_number: accountNumber,
       percentage_charge: percentageCharge,
     }),
+    signal: AbortSignal.timeout(10_000),
   });
 
   return res.json();
@@ -266,6 +270,7 @@ export async function listPaystackBanks(
         headers: {
           Authorization: `Bearer ${key.trim()}`,
         },
+        signal: AbortSignal.timeout(10_000),
       });
 
       const data = await res.json();
@@ -302,6 +307,7 @@ export async function testPaystackKey(secretKey: string): Promise<{ valid: boole
       headers: {
         Authorization: `Bearer ${secretKey.trim()}`,
       },
+      signal: AbortSignal.timeout(10_000),
     });
 
     if (res.status === 401 || res.status === 403) {

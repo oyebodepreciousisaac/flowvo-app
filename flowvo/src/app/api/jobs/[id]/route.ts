@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getCurrentSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { getNextInvoiceNumber } from "@/lib/invoice";
+import { getNextInvoiceNumber, generateInvoiceToken } from "@/lib/invoice";
 import { isSameOrigin } from "@/lib/security";
 import { formatAmount } from "@/lib/currency";
 import { computeDepositSplit } from "@/lib/quote-pricing";
@@ -91,9 +91,17 @@ export async function PATCH(
     }
   }
 
-  // Update scheduledDate
+  // Update scheduledDate with strict Date validation
   if (scheduledDate !== undefined) {
-    updateData.scheduledDate = scheduledDate ? new Date(scheduledDate) : null;
+    if (scheduledDate) {
+      const parsedDate = new Date(scheduledDate);
+      if (Number.isNaN(parsedDate.getTime())) {
+        return NextResponse.json({ error: "Invalid scheduledDate format." }, { status: 422 });
+      }
+      updateData.scheduledDate = parsedDate;
+    } else {
+      updateData.scheduledDate = null;
+    }
   }
 
   // Execute job update
@@ -156,6 +164,7 @@ export async function PATCH(
         customerName: job.customerName,
         customerEmail: job.customerEmail,
         invoiceNumber,
+        invoiceToken: generateInvoiceToken(),
         lineItems: finalLineItems,
         subtotal: split ? finalTotal : job.quote?.subtotal ?? job.amount,
         discountPence: split ? 0 : job.quote?.discountPence ?? 0,

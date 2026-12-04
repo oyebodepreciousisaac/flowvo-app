@@ -2,19 +2,68 @@ import { NextRequest, NextResponse } from "next/server";
 import { getCurrentSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { formatAmount } from "@/lib/currency";
-import { getNextInvoiceNumber } from "@/lib/invoice";
+import { generateInvoiceToken, getNextInvoiceNumber } from "@/lib/invoice";
 import { generateInvoicePaymentLink } from "@/lib/invoice-payment";
 import { parseBusinessBankDetails } from "@/lib/bank-details";
 import { computeDepositSplit } from "@/lib/quote-pricing";
 import { sendPushNotificationToBusiness } from "@/lib/web-push";
 import { sendEmail } from "@/lib/email";
+import { escapeHtml, getCanonicalOrigin, getClientIp, isSameOrigin, rateLimit } from "@/lib/security";
+
+const QUOTE_ACTION_LIMIT = 20;
+const QUOTE_ACTION_WINDOW_MS = 15 * 60 * 1000;
+
+function projectPublicInvoice(invoice: {
+  id: string;
+  invoiceNumber: string;
+  invoiceToken: string | null;
+  status: string;
+  paymentPhase: string;
+  subtotal: number;
+  discountPence: number;
+  taxRateBps: number;
+  taxPence: number;
+  deliveryFeePence: number;
+  total: number;
+  currency: string;
+  paymentLinkUrl: string | null;
+}) {
+  return {
+    id: invoice.id,
+    invoiceNumber: invoice.invoiceNumber,
+    invoiceToken: invoice.invoiceToken,
+    status: invoice.status,
+    paymentPhase: invoice.paymentPhase,
+    subtotal: invoice.subtotal,
+    discountPence: invoice.discountPence,
+    taxRateBps: invoice.taxRateBps,
+    taxPence: invoice.taxPence,
+    deliveryFeePence: invoice.deliveryFeePence,
+    total: invoice.total,
+    currency: invoice.currency,
+    paymentLinkUrl: invoice.paymentLinkUrl,
+  };
+}
 
 export async function POST(
   request: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
   const { id: tokenOrId } = await context.params;
-  const origin = request.nextUrl.origin || process.env.NEXTAUTH_URL || "http://localhost:3000";
+  const origin = getCanonicalOrigin(request.nextUrl.origin);
+  const ip = getClientIp(request);
+
+  const { allowed, retryAfterMs } = rateLimit(
+    `quote-accept:${ip}:${tokenOrId}`,
+    QUOTE_ACTION_LIMIT,
+    QUOTE_ACTION_WINDOW_MS
+  );
+  if (!allowed) {
+    return NextResponse.json(
+      { error: "Too many attempts. Please wait a few minutes." },
+      { status: 429, headers: { "Retry-After": String(Math.ceil(retryAfterMs / 1000)) } }
+    );
+  }
 
   // 1. Try finding by quoteToken (public customer accept)
   let quote = await prisma.quote.findUnique({
@@ -29,8 +78,11 @@ export async function POST(
     },
   });
 
-  // 2. If not found by token, try finding by quote ID (requires owner session)
+  // 2. If not found by token, try finding by quote ID (requires owner session + CSRF)
   if (!quote) {
+    if (!isSameOrigin(request)) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
     const session = await getCurrentSession();
     if (!session) {
       return NextResponse.json({ error: "Quote not found or unauthorized" }, { status: 404 });
@@ -53,6 +105,18 @@ export async function POST(
 
   if (!quote) {
     return NextResponse.json({ error: "Quote not found" }, { status: 404 });
+  }
+
+  if (quote.status === "DECLINED" || quote.status === "DRAFT") {
+    return NextResponse.json(
+      {
+        error:
+          quote.status === "DECLINED"
+            ? "This quote was already declined and cannot be accepted."
+            : "This quote is still a draft and has not been sent yet.",
+      },
+      { status: 409 }
+    );
   }
 
   const quoteCurrency = (quote.currency || quote.business.currency || "NGN").toUpperCase();
@@ -101,16 +165,27 @@ export async function POST(
 
     const bank = getEffectiveBankDetails();
 
+    const safeQuoteSummary = {
+      id: quote.id,
+      status: quote.status,
+      total: quote.total,
+      currency: quoteCurrency,
+      billingMode: quote.billingMode || "ON_COMPLETE",
+      depositPercent: quote.depositPercent,
+      acceptedAt: quote.acceptedAt,
+    };
+
     return NextResponse.json({
       ok: true,
       message: "Quote is already accepted",
-      quote,
-      invoice,
+      quote: safeQuoteSummary,
+      invoice: invoice ? projectPublicInvoice(invoice) : null,
       billingMode: quote.billingMode || "ON_COMPLETE",
       depositPercent: quote.depositPercent,
       payment: invoice
         ? {
           invoiceId: invoice.id,
+          invoiceToken: invoice.invoiceToken || null,
           invoiceNumber: invoice.invoiceNumber,
           invoiceStatus: invoice.status || "SENT",
           paymentPhase: invoice.paymentPhase || "FULL",
@@ -125,12 +200,32 @@ export async function POST(
     });
   }
 
-  // Update Quote status
-  const updatedQuote = await prisma.quote.update({
-    where: { id: quote.id },
+  // Atomic conditional status transition to prevent concurrent duplicate accept mutations
+  const transition = await prisma.quote.updateMany({
+    where: { id: quote.id, status: "SENT" },
     data: {
       status: "ACCEPTED",
       acceptedAt: quote.acceptedAt || new Date(),
+    },
+  });
+
+  if (transition.count === 0) {
+    return NextResponse.json(
+      { error: "Quote status changed while processing. Please refresh the page." },
+      { status: 409 }
+    );
+  }
+
+  const updatedQuote = await prisma.quote.findUnique({
+    where: { id: quote.id },
+    select: {
+      id: true,
+      status: true,
+      total: true,
+      currency: true,
+      billingMode: true,
+      depositPercent: true,
+      acceptedAt: true,
     },
   });
 
@@ -214,6 +309,7 @@ export async function POST(
         customerName: quote.lead.customerName,
         customerEmail: quote.lead.email,
         invoiceNumber,
+        invoiceToken: generateInvoiceToken(),
         lineItems: invoiceLineItems,
         subtotal: split ? split.depositAmount : quote.subtotal,
         discountPence: split ? 0 : quote.discountPence || 0,
@@ -283,11 +379,14 @@ export async function POST(
     tag: `quote-accept-${quote.id}`,
   });
 
+  const safeCustomerName = escapeHtml(quote.lead.customerName);
+  const safeServiceType = escapeHtml(quote.lead.serviceType);
+
   void sendEmail({
     to: quote.business.email,
     fromName: "Settlevo",
     subject: `Quote accepted by ${quote.lead.customerName} (${formatAmount(quote.total, quoteCurrency)})`,
-    html: `<p>Great news! <strong>${quote.lead.customerName}</strong> accepted your quote for <strong>${quote.lead.serviceType}</strong> (${formatAmount(quote.total, quoteCurrency)}).</p><p><a href="${origin}/quotes/${quote.id}">View quote in Settlevo</a></p>`,
+    html: `<p>Great news! <strong>${safeCustomerName}</strong> accepted your quote for <strong>${safeServiceType}</strong> (${escapeHtml(formatAmount(quote.total, quoteCurrency))}).</p><p><a href="${origin}/quotes/${quote.id}">View quote in Settlevo</a></p>`,
     text: `${quote.lead.customerName} accepted your quote for ${quote.lead.serviceType} (${formatAmount(quote.total, quoteCurrency)}). View in Settlevo: ${origin}/quotes/${quote.id}`,
   }).catch(() => { });
 
@@ -296,13 +395,14 @@ export async function POST(
   return NextResponse.json({
     ok: true,
     quote: updatedQuote,
-    job,
-    invoice,
+    job: job ? { id: job.id, status: job.status } : null,
+    invoice: invoice ? projectPublicInvoice(invoice) : null,
     billingMode,
     depositPercent: quote.depositPercent,
     payment: invoice
       ? {
         invoiceId: invoice.id,
+        invoiceToken: invoice.invoiceToken || null,
         invoiceNumber: invoice.invoiceNumber,
         invoiceStatus: invoice.status,
         paymentPhase: invoice.paymentPhase || "FULL",

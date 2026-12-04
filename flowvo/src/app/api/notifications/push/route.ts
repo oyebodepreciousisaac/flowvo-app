@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getCurrentSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { isSameOrigin } from "@/lib/security";
+import { isSafePushEndpointUrl, isSameOrigin } from "@/lib/security";
 import {
   getPublicVapidKey,
   isWebPushConfigured,
@@ -11,7 +11,11 @@ import {
 
 const subscribeSchema = z.object({
   subscription: z.object({
-    endpoint: z.string().url().max(2000),
+    endpoint: z
+      .string()
+      .url()
+      .max(2000)
+      .refine((val) => isSafePushEndpointUrl(val), "Unsupported or unsafe Web Push endpoint URL."),
     keys: z.object({
       p256dh: z.string().min(10).max(500),
       auth: z.string().min(5).max(500),

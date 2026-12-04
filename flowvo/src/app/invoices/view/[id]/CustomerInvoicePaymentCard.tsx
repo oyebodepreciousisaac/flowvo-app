@@ -21,6 +21,7 @@ import { cleanNotesText } from "@/lib/bank-details";
 
 interface CustomerInvoicePaymentCardProps {
   invoiceId: string;
+  invoiceToken?: string | null;
   invoiceNumber: string;
   customerName: string;
   totalFormatted: string;
@@ -40,6 +41,7 @@ interface CustomerInvoicePaymentCardProps {
 
 export function CustomerInvoicePaymentCard({
   invoiceId,
+  invoiceToken,
   invoiceNumber,
   customerName,
   totalFormatted,
@@ -137,7 +139,7 @@ export function CustomerInvoicePaymentCard({
 
         <div className="pt-2 flex flex-col sm:flex-row items-center justify-center gap-3">
           <Link
-            href={`/invoices/${invoiceId}/print`}
+            href={`/invoices/${invoiceToken || invoiceId}/print`}
             target="_blank"
             rel="noopener noreferrer"
             className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-[var(--radius-md)] transition-colors shadow-sm"

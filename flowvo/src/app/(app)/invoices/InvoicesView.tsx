@@ -22,6 +22,7 @@ import {
 
 export interface InvoiceItemData {
   id: string;
+  invoiceToken?: string | null;
   invoiceNumber: string;
   customerName: string;
   customerEmail: string;
@@ -244,7 +245,7 @@ export function InvoicesView({
                   invoiceNumber: invoice.invoiceNumber,
                   invoiceTotalFormatted: formatAmount(invoice.total, invoice.currency || businessCurrency),
                   dueDateFormatted: dueDateStr,
-                  invoiceUrl: `/invoices/view/${invoice.id}`,
+                  invoiceUrl: `/invoices/view/${invoice.invoiceToken || invoice.id}`,
                   isOverdue,
                 })
               : null;

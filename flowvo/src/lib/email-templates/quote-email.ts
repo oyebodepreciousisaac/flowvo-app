@@ -1,4 +1,4 @@
-import { escapeHtml } from "@/lib/security";
+import { escapeHtml, escapeSafeHref } from "@/lib/security";
 import { formatAmount } from "@/lib/currency";
 
 export interface LineItem {
@@ -211,7 +211,7 @@ export function quoteEmailHtml({
     }
 
     <div style="text-align: center; margin: 32px 0 24px;">
-      <a href="${acceptUrl}" class="cta-btn" style="display: inline-block; background-color: #1e7a6a; color: #ffffff; text-decoration: none; padding: 14px 32px; font-size: 15px; font-weight: 700; border-radius: 6px; box-sizing: border-box;">
+      <a href="${escapeSafeHref(acceptUrl)}" class="cta-btn" style="display: inline-block; background-color: #1e7a6a; color: #ffffff; text-decoration: none; padding: 14px 32px; font-size: 15px; font-weight: 700; border-radius: 6px; box-sizing: border-box;">
         Review &amp; Accept Quote
       </a>
     </div>

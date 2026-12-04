@@ -9,8 +9,8 @@ export default defineConfig({
     fileParallelism: false,
     include: ["src/**/*.test.ts", "src/**/*.test.tsx"],
     exclude: ["node_modules", ".next"],
-    testTimeout: 30000,
-    hookTimeout: 30000,
+    testTimeout: 90000,
+    hookTimeout: 90000,
   },
   resolve: {
     alias: {

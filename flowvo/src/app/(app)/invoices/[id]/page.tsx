@@ -210,6 +210,7 @@ export default async function InvoiceDetailPage({ params }: PageProps) {
         <div className="pt-4 border-t border-[var(--color-border)]">
           <InvoiceDetailActions
             invoiceId={invoice.id}
+            invoiceToken={invoice.invoiceToken}
             invoiceNumber={invoice.invoiceNumber}
             customerName={invoice.customerName}
             customerEmail={invoice.customerEmail}

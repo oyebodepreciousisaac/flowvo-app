@@ -4,7 +4,7 @@ import crypto from "crypto";
 import { getCurrentSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { isSameOrigin } from "@/lib/security";
-import { formatAmount } from "@/lib/currency";
+import { formatAmount, SUPPORTED_CURRENCIES } from "@/lib/currency";
 import { computeQuoteTotals } from "@/lib/quote-pricing";
 
 const lineItemSchema = z.object({
@@ -17,7 +17,11 @@ const lineItemSchema = z.object({
 
 const createQuoteSchema = z.object({
   leadId: z.string().min(1, "Lead ID is required"),
-  currency: z.string().optional(),
+  currency: z
+    .string()
+    .max(6)
+    .optional()
+    .refine((val) => !val || Boolean(SUPPORTED_CURRENCIES[val.toUpperCase()]), "Unsupported currency"),
   lineItems: z.array(lineItemSchema).min(1, "At least one line item is required"),
   discountPence: z.number().int().min(0).optional().default(0),
   taxRateBps: z.number().int().min(0).max(10000).optional().default(0),

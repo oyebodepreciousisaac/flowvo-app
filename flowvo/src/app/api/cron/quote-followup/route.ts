@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { sendEmail } from "@/lib/email";
 import { quoteFollowUpHtml, quoteFollowUpText } from "@/lib/email-templates/quote-followup";
-import { timingSafeCompare } from "@/lib/security";
+import { getCanonicalOrigin, timingSafeCompare } from "@/lib/security";
 
 export async function GET(request: NextRequest) {
   return handleCron(request);
@@ -13,7 +13,6 @@ export async function POST(request: NextRequest) {
 }
 
 async function handleCron(request: NextRequest) {
-  // CRON_SECRET verification
   const cronSecret = process.env.CRON_SECRET;
   const authHeader = request.headers.get("authorization");
   const xCronSecret = request.headers.get("x-cron-secret");
@@ -21,13 +20,12 @@ async function handleCron(request: NextRequest) {
   const providedSecret =
     authHeader?.replace(/^Bearer\s+/i, "") ?? xCronSecret;
 
-  if (cronSecret && (!providedSecret || !timingSafeCompare(providedSecret, cronSecret))) {
+  if (!cronSecret) {
+    if (process.env.NODE_ENV !== "test") {
+      return NextResponse.json({ error: "CRON_SECRET not configured on server" }, { status: 500 });
+    }
+  } else if (!providedSecret || !timingSafeCompare(providedSecret, cronSecret)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-
-  // If in production and CRON_SECRET is not configured at all, protect it
-  if (!cronSecret && process.env.NODE_ENV === "production") {
-    return NextResponse.json({ error: "CRON_SECRET not configured on server" }, { status: 500 });
   }
 
   // Minimum delay is 1 day, filtered by each business's quoteFollowUpDelayDays setting
@@ -53,11 +51,18 @@ async function handleCron(request: NextRequest) {
     return quote.sentAt && quote.sentAt < cutoff;
   });
 
-  const origin = request.nextUrl.origin || "http://localhost:3000";
+  const origin = getCanonicalOrigin(request.nextUrl.origin);
   let sentCount = 0;
   const results = [];
 
   for (const quote of eligibleQuotes) {
+    // Atomic claim prevents overlapping cron runs from double-emailing
+    const claimed = await prisma.quote.updateMany({
+      where: { id: quote.id, status: "SENT", followUpSentAt: null },
+      data: { followUpSentAt: new Date() },
+    });
+    if (claimed.count === 0) continue;
+
     const acceptUrl = `${origin}/q/${quote.quoteToken}`;
 
     const emailRes = await sendEmail({
@@ -82,11 +87,6 @@ async function handleCron(request: NextRequest) {
     });
 
     if (emailRes.success) {
-      await prisma.quote.update({
-        where: { id: quote.id },
-        data: { followUpSentAt: new Date() },
-      });
-
       await prisma.activityLog.create({
         data: {
           businessId: quote.businessId,
@@ -103,6 +103,11 @@ async function handleCron(request: NextRequest) {
       sentCount++;
       results.push({ quoteId: quote.id, status: "sent" });
     } else {
+      // Release atomic claim on failure so next cron run can retry
+      await prisma.quote.updateMany({
+        where: { id: quote.id, status: "SENT" },
+        data: { followUpSentAt: null },
+      });
       await prisma.activityLog.create({
         data: {
           businessId: quote.businessId,
@@ -112,10 +117,10 @@ async function handleCron(request: NextRequest) {
           entityId: quote.id,
           eventType: "quote.followup_failed",
           status: "FAILURE",
-          detail: `Automated follow-up failed: ${emailRes.error}`,
+          detail: `Automated follow-up failed for ${quote.lead.email}`,
         },
       });
-      results.push({ quoteId: quote.id, status: "failed", error: emailRes.error });
+      results.push({ quoteId: quote.id, status: "failed" });
     }
   }
 

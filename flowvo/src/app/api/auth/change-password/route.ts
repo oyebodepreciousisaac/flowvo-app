@@ -3,7 +3,10 @@ import { z } from "zod";
 import { getCurrentSession, verifyPassword, hashPassword, destroySession, createSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { strongPasswordSchema } from "@/lib/password";
-import { isSameOrigin } from "@/lib/security";
+import { getClientIp, isSameOrigin, rateLimit } from "@/lib/security";
+
+const CHANGE_PWD_LIMIT = 5;
+const CHANGE_PWD_WINDOW_MS = 15 * 60 * 1000;
 
 const changePasswordSchema = z
   .object({
@@ -17,7 +20,6 @@ const changePasswordSchema = z
   });
 
 export async function POST(request: NextRequest) {
-  // CSRF check
   if (!isSameOrigin(request)) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
@@ -25,6 +27,20 @@ export async function POST(request: NextRequest) {
   const session = await getCurrentSession();
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const ip = getClientIp(request);
+  const { allowed, retryAfterMs } = rateLimit(
+    `change-pwd:${session.user.id}:${ip}`,
+    CHANGE_PWD_LIMIT,
+    CHANGE_PWD_WINDOW_MS
+  );
+  if (!allowed) {
+    const retrySecs = Math.ceil(retryAfterMs / 1000);
+    return NextResponse.json(
+      { error: "Too many password change attempts. Please wait before trying again." },
+      { status: 429, headers: { "Retry-After": String(retrySecs) } }
+    );
   }
 
   let body: unknown;
@@ -61,13 +77,18 @@ export async function POST(request: NextRequest) {
   }
 
   const newHash = await hashPassword(newPassword);
-  await prisma.user.update({
-    where: { id: user.id },
-    data: { passwordHash: newHash },
-  });
 
-  // Session rotation — invalidate the old token and issue a fresh one.
-  // An attacker who stole the session cookie before this change now loses access.
+  // Atomically update password hash and revoke EVERY existing session for this user
+  await prisma.$transaction([
+    prisma.user.update({
+      where: { id: user.id },
+      data: { passwordHash: newHash },
+    }),
+    prisma.session.deleteMany({
+      where: { userId: user.id },
+    }),
+  ]);
+
   await destroySession();
   await createSession(user.id);
 

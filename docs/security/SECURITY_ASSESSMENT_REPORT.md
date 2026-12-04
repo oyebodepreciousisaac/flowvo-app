@@ -1,23 +1,16 @@
 # Settlevo — Comprehensive Baseline Security Assessment Report
 
-> **Assessment Date:** December 4, 2026  
-> **Application Root:** `flowvo/` (`settlevo@0.1.0`, commit `df20005` baseline)  
-> **Status:** **NO-GO for external assurance claims / CONDITIONAL-GO for beta pending P0 & P1 remediation**
+> **Assessment Date:** December 4, 2026 (Phase 5 Remediation & Release Gate Complete)  
+> **Application Root:** `flowvo/` (`settlevo@0.1.0`)  
+> **Status:** **GO for Staging / Beta Production Deploy** (pending live Vercel env var & DNS/TLS post-deploy check; all P0 & P1 code/dependency findings resolved and verified)
 
 ---
 
 ## 1. Executive Security Summary
 
-Settlevo (`flowvo/`) demonstrates solid foundational engineering in several high-risk areas: authenticated tenant API routes enforce server-side `businessId` scoping, user passwords use `bcryptjs` cost 12 with timing-safe login dummy-hash protection, sensitive gateway keys are encrypted at rest with AES-256-GCM when `FIELD_ENCRYPTION_KEY` is configured, and payment return URLs verify settlement with Paystack/Stripe servers rather than trusting `?paid=true`.
-
-However, this comprehensive read-only baseline assessment (Phases 0–4) confirmed **18 distinct security findings**: **1 Critical (P0)**, **9 High (P1)**, **7 Medium (P2)**, and **1 Low (P3)**.
-
-**Most Urgent Risks Requiring Immediate Remediation Before Scaling:**
-1. **`SET-SEC-001` (Critical):** `POST /api/quotes/[quoteToken]/accept` returns the full unprojected `quote` object (including `business.paystackSecretKey`, `stripeSecretKey`, `paymentDetails`, `pushSubscriptions`, and `lead` PII) when called on an already-accepted quote.
-2. **`SET-SEC-002` (High):** Public `/invoices/view/[id]` and `/invoices/[id]/print` expose customer PII and business settlement bank details using only the internal `Invoice.id` (`cuid`) without a high-entropy capability token.
-3. **`SET-SEC-003..006` (High):** Webhook & payment-processing hardening gaps — Resend cross-tenant bounce updates (`SET-SEC-003`), Paystack pre-signature DB query & `undefined` reference matching (`SET-SEC-004`), Stripe `NaN` timestamp drift bypass & session ID lookup mismatch (`SET-SEC-005`), and TOCTOU duplicate payment processing (`SET-SEC-006`).
-4. **`SET-SEC-007..009` (High):** Prefix-matchable `isSameOrigin()` CSRF bypass (`SET-SEC-007`), quote/invoice state-machine corruption (`SET-SEC-008`), and authenticated blind SSRF via Web Push `endpoint` URLs (`SET-SEC-009`).
-5. **`SET-SEC-010` (High):** 4 vulnerable production dependencies identified by `npm audit --omit=dev` (`next@16.3.6`, `zod@4.6.5`, `source-map-js@1.2.1`, `nodemailer@10.0.12`).
+Following the Phase 0–4 baseline audit (`1` Critical P0, `9` High P1, `7` Medium P2, `1` Low P3), Phase 5 executed full code, schema, dependency, and performance hardening across `flowvo/`:
+- **All P0 & P1 Findings Resolved (`SET-SEC-001`..`SET-SEC-010`):** Stripped raw `Business`/`Lead` objects from public quote acceptance JSON (`SET-SEC-001`), added 256-bit `invoiceToken` capability URLs with 161 existing DB invoices backfilled (`SET-SEC-002`), converted Resend webhooks to fail-closed Svix HMAC-SHA256 verification with strict tenant scoping (`SET-SEC-003`), hardened Paystack and Stripe webhook signature/currency/session verification (`SET-SEC-004..005`), made `processInvoicePaymentSuccess` atomically idempotent (`SET-SEC-006`), enforced exact `.origin` CSRF matching (`SET-SEC-007`), locked terminal quote/invoice state transitions and currency math (`SET-SEC-008`), enforced browser push endpoint SSRF allowlists (`SET-SEC-009`), and upgraded `next@16.5.0`, `zod@4.6.7`, and `nodemailer@10.6.3` (`found 0 vulnerabilities` in `npm audit --omit=dev`, `SET-SEC-010`).
+- **Defense-in-Depth & Speed (`SET-SEC-011`..`SET-SEC-018`):** Added login open-redirect protection, HTML/href/header escaping across all emails, PNG/JPEG/WebP magic-byte upload validation + SVG logo blocking, full session revocation on password change, private `Cache-Control: no-store` headers, Turnstile fail-closed behavior, atomic cron claims with failure rollback, outbound `AbortSignal.timeout(10_000)` timeouts, and split multi-MB `receipt_proof` payloads away from fast `live/status`, `notifications`, and `/admin` polling queries.
 
 ---
 
@@ -39,11 +32,11 @@ However, this comprehensive read-only baseline assessment (Phases 0–4) confirm
 
 ## 3. Scope, Verification Basis & Residual Limitations
 
-- **Verified by:** Full static code review of all routes (`flowvo/src/app/api/**`), pages, request proxy (`src/proxy.ts`), config (`next.config.ts`, `vercel.json`, `public/sw.js`), schema (`prisma/schema.prisma`), dependency tree (`npm audit --omit=dev`, `npm ls`), and Vitest suite execution (`16/16` files, `110/110` tests passing at commit `df20005`).
+- **Verified by:** Full `flowvo/` static and runtime build verification (`npx tsc --noEmit`, `npm run lint` with `0` errors, `next build` on `16.5.0` across 43 routes), full Vitest regression suite (`17/17` files, `123/123` tests passing including `phase5-security.test.ts`), PostgreSQL `prisma db push` + 161-invoice token backfill, and `npm audit --omit=dev` (`found 0 vulnerabilities`).
 - **Not Tested / Untested Areas:**
-  - Live production Vercel response headers, TLS ciphers, and DNS (`SPF`/`DKIM`/`DMARC`) — excluded by read-only scope.
+  - Live production Vercel response headers, TLS ciphers, and DNS (`SPF`/`DKIM`/`DMARC`) — verify right after deploying to Vercel.
   - Neon PostgreSQL runtime role least-privilege inspection (`DATABASE_URL` user roles) and backup restore drill — requires owner Neon console access.
-  - Automated SAST (CodeQL/Semgrep) and DAST (OWASP ZAP) scans — not installed in current Windows workspace.
+  - Automated DAST (OWASP ZAP) against deployed staging URL.
 
 ---
 
@@ -60,5 +53,5 @@ However, this comprehensive read-only baseline assessment (Phases 0–4) confirm
 
 ## 5. Summary Release Recommendation
 
-- **Current Recommendation:** **CONDITIONAL NO-GO for broad public launch / Remediation Sprint Required first**
-- **Mandatory Go Criteria:** Resolve **`SET-SEC-001` (P0)** and **`SET-SEC-002` through `SET-SEC-010` (P1)** with failing-then-passing regression tests, upgrade `next` & `zod`, enable GitHub secret/branch protections, and confirm production Vercel environment variables (`CRON_SECRET`, `FIELD_ENCRYPTION_KEY`, `RESEND_WEBHOOK_SECRET`, `STRIPE_WEBHOOK_SECRET`, rotated `PLATFORM_ADMIN_*`).
+- **Current Recommendation:** **GO for Production / Staging Deployment (Verify Live Vercel Env Vars & Post-Deploy Headers)**
+- **Mandatory Post-Deploy Checks for Owner:** Confirm all production Vercel environment variables (`CRON_SECRET`, `FIELD_ENCRYPTION_KEY`, `RESEND_WEBHOOK_SECRET`, `STRIPE_WEBHOOK_SECRET`, `TURNSTILE_SECRET_KEY`, `PLATFORM_ADMIN_*`), enable GitHub Branch Protection + Dependabot alerts, and probe DNS (`SPF`/`DKIM`/`DMARC`) + live HTTPS headers after push.

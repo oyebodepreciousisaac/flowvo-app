@@ -1,7 +1,12 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { destroySession } from "@/lib/auth";
+import { getCanonicalOrigin, isSameOrigin } from "@/lib/security";
 
-export async function POST() {
+export async function POST(request: NextRequest) {
+  if (!isSameOrigin(request)) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+
   await destroySession();
-  return NextResponse.redirect(new URL("/login", process.env.NEXTAUTH_URL || "http://localhost:3000"), 303);
+  return NextResponse.redirect(new URL("/login", getCanonicalOrigin(request.nextUrl.origin)), 303);
 }

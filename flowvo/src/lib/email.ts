@@ -1,4 +1,5 @@
 import nodemailer from "nodemailer";
+import { sanitizeEmailHeaderDisplayName } from "@/lib/security";
 
 export interface SendEmailOptions {
   to: string;
@@ -7,6 +8,7 @@ export interface SendEmailOptions {
   text?: string;
   fromName?: string;
   replyTo?: string;
+  tags?: Array<{ name: string; value: string }>;
 }
 
 export async function sendEmail({
@@ -16,7 +18,9 @@ export async function sendEmail({
   text,
   fromName = "Settlevo",
   replyTo,
+  tags,
 }: SendEmailOptions): Promise<{ success: boolean; id?: string; error?: string }> {
+  const safeFromName = sanitizeEmailHeaderDisplayName(fromName);
   const stagingOverride = process.env.STAGING_EMAIL_OVERRIDE;
   const recipient = stagingOverride && stagingOverride.trim().length > 0 ? stagingOverride : to;
 
@@ -38,7 +42,7 @@ export async function sendEmail({
       });
 
       const info = await transporter.sendMail({
-        from: `"${fromName}" <${gmailUser}>`,
+        from: `"${safeFromName}" <${gmailUser}>`,
         to: recipient,
         subject,
         html,
@@ -56,7 +60,7 @@ export async function sendEmail({
 
   // ─── 2. Resend API ────────────────────────────────────────────────────────────
   const resendApiKey = process.env.RESEND_API_KEY;
-  const emailFrom = process.env.EMAIL_FROM || (process.env.EMAIL_FROM_DOMAIN ? `"${fromName}" <noreply@${process.env.EMAIL_FROM_DOMAIN}>` : "Settlevo <onboarding@resend.dev>");
+  const emailFrom = process.env.EMAIL_FROM || (process.env.EMAIL_FROM_DOMAIN ? `"${safeFromName}" <noreply@${process.env.EMAIL_FROM_DOMAIN}>` : "Settlevo <onboarding@resend.dev>");
 
   // In test environment or if no real key provided, simulate sending
   if (!resendApiKey || resendApiKey === "re_dev_placeholder" || process.env.NODE_ENV === "test") {
@@ -78,7 +82,9 @@ export async function sendEmail({
         html,
         text,
         reply_to: effectiveReplyTo,
+        ...(tags && tags.length > 0 ? { tags } : {}),
       }),
+      signal: AbortSignal.timeout(10_000),
     });
 
     const data = await res.json();

@@ -1,7 +1,35 @@
+import crypto from "crypto";
 import { prisma } from "@/lib/prisma";
 import { formatAmount, getCurrencySymbol } from "./currency";
 
 export { formatAmount, getCurrencySymbol };
+
+/**
+ * Generates a high-entropy 256-bit capability token for public invoice & receipt portals.
+ */
+export function generateInvoiceToken(): string {
+  return crypto.randomBytes(32).toString("hex");
+}
+
+/**
+ * Returns the canonical customer-facing invoice view path using invoiceToken when available.
+ */
+export function getPublicInvoicePath(invoice: {
+  id: string;
+  invoiceToken?: string | null;
+}): string {
+  return `/invoices/view/${invoice.invoiceToken || invoice.id}`;
+}
+
+/**
+ * Returns the canonical printable invoice/receipt path using invoiceToken when available.
+ */
+export function getPublicInvoicePrintPath(invoice: {
+  id: string;
+  invoiceToken?: string | null;
+}): string {
+  return `/invoices/${invoice.invoiceToken || invoice.id}/print`;
+}
 
 /**
  * Generates the next sequential invoice number for a business (e.g. INV-001, INV-002)

@@ -120,6 +120,7 @@ export default async function PlatformAdminPage() {
       _count: { _all: true },
     }),
     prisma.activityLog.findMany({
+      where: { notificationDismissed: false },
       orderBy: { occurredAt: "desc" },
       take: 20,
       select: {

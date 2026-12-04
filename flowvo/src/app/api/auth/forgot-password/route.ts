@@ -3,10 +3,10 @@ import crypto from "crypto";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { sendEmail } from "@/lib/email";
-import { rateLimit, getClientIp, isSameOrigin } from "@/lib/security";
+import { escapeSafeHref, getCanonicalOrigin, getClientIp, isSameOrigin, rateLimit } from "@/lib/security";
 
 const FORGOT_LIMIT = 3;
-const FORGOT_WINDOW_MS = 60 * 60 * 1000; // 3 attempts per IP per hour
+const FORGOT_WINDOW_MS = 60 * 60 * 1000; // 3 attempts per IP / email per hour
 
 const forgotSchema = z.object({
   email: z.string().email("Invalid email address"),
@@ -29,25 +29,27 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Invalid email address" }, { status: 400 });
     }
 
-    const { email } = parsed.data;
+    const email = parsed.data.email.trim().toLowerCase();
+    const { allowed: emailAllowed } = rateLimit(`forgot-email:${email}`, FORGOT_LIMIT, FORGOT_WINDOW_MS);
+    if (!emailAllowed) return NextResponse.json({ ok: true });
 
     // Always return 200 — don't leak whether an account exists
-    const user = await prisma.user.findUnique({ where: { email: email.toLowerCase() } });
+    const user = await prisma.user.findUnique({ where: { email } });
     if (!user) {
       return NextResponse.json({ ok: true });
     }
 
     // Invalidate any existing reset tokens for this email
-    await prisma.passwordResetToken.deleteMany({ where: { email: email.toLowerCase() } });
+    await prisma.passwordResetToken.deleteMany({ where: { email } });
 
     const token = crypto.randomBytes(32).toString("hex");
     const expires = new Date(Date.now() + 1000 * 60 * 60); // 1 hour
 
     await prisma.passwordResetToken.create({
-      data: { token, email: email.toLowerCase(), expires },
+      data: { token, email, expires },
     });
 
-    const resetUrl = `${process.env.NEXTAUTH_URL || "http://localhost:3000"}/reset-password/${token}`;
+    const resetUrl = `${getCanonicalOrigin(request.nextUrl.origin)}/reset-password/${token}`;
 
     await sendEmail({
       to: email,
@@ -55,7 +57,7 @@ export async function POST(request: NextRequest) {
       html: `
         <p>Hi,</p>
         <p>You requested a password reset for your Settlevo account. Click the link below to set a new password:</p>
-        <p><a href="${resetUrl}" style="color:#1E7A6A;font-weight:600;">Reset my password</a></p>
+        <p><a href="${escapeSafeHref(resetUrl)}" style="color:#1E7A6A;font-weight:600;">Reset my password</a></p>
         <p>This link expires in 1 hour. If you didn't request this, you can ignore this email.</p>
         <p>— The Settlevo team</p>
       `,

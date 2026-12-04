@@ -72,9 +72,12 @@ export default async function QuoteDetailPage({ params }: PageProps) {
 
   const invoice = quote.invoices[0];
 
-  const receiptLog = quote.activityLogs.find(
-    (log) => log.eventType === "payment.receipt_submitted"
+  const proofLog = quote.activityLogs.find(
+    (log) => log.eventType === "payment.receipt_proof"
   );
+  const receiptLog =
+    proofLog ??
+    quote.activityLogs.find((log) => log.eventType === "payment.receipt_submitted");
   let receiptData: {
     senderName?: string;
     bankName?: string;

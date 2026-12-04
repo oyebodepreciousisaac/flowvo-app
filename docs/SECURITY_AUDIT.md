@@ -1,8 +1,8 @@
 # Settlevo — Security Architecture & Assessment Programme
 
-> **Application Root:** `flowvo/` (Baseline Commit: `df20005`, Assessed: December 4, 2026)  
-> **Regression Verification Baseline:** Verified via `cd flowvo && npm test` (`16 files, 110 / 110 tests passing`), `npx tsc --noEmit`, `npm run lint`, `next build`, and `npm audit --omit=dev`  
-> **Overall Baseline Posture:** **1 Critical (P0) | 9 High (P1) | 7 Medium (P2) | 1 Low (P3)** — Remediation sprint required (`CONDITIONAL NO-GO` for broad external launch until P0/P1 findings close)
+> **Application Root:** `flowvo/` (Phase 5 Hardened & Verified: December 4, 2026)  
+> **Regression Verification:** Verified via `cd flowvo && npm test` (`17 files, 123 / 123 tests passing`), `npx tsc --noEmit`, `npm run lint` (`0` errors), `next build` (`16.5.0`), and `npm audit --omit=dev` (`found 0 vulnerabilities`)  
+> **Overall Posture:** **16 CLOSED / VERIFIED | 2 MITIGATED (V1 Complete; V2 Distributed Redis / Key-Rotation Runbook Optional) | 0 OPEN P0/P1** — Ready for staging/production deployment pending live Vercel env var & post-deploy header check
 
 ---
 
@@ -27,19 +27,16 @@ This file serves as Settlevo's top-level security overview. Complete baseline ev
 
 ---
 
-## 2. Verified Controls Today vs Top Priority Remediation Queue
+## 2. Verified Security Controls (Post-Phase 5)
 
 ### Implemented & Verified Controls
-- **Password Hashing & Timing Protection:** `bcrypt` cost factor 12 with constant-time dummy hash verification (`flowvo/src/lib/auth.ts`, `api/auth/login/route.ts`, `lib/platform-admin.ts`).
+- **Password Hashing & Timing Protection:** `bcrypt` cost factor 12 with constant-time dummy hash verification (`flowvo/src/lib/auth.ts`, `api/auth/login/route.ts`, `lib/platform-admin.ts`), plus atomic session revocation on password change (`api/auth/change-password`).
 - **Standalone Platform Owner Console (`/admin`):** Fail-closed `PLATFORM_ADMIN_USERNAME` + `PLATFORM_ADMIN_PASSWORD_HASH` (or `PLATFORM_ADMIN_EMAILS`), signed `HttpOnly` `SameSite=Strict` 8h cookie, and 5/15m IP rate limit.
-- **Tenant Workspace Isolation:** Authenticated workspace API routes enforce `businessId: session.user.businessId` server-side.
-- **Encryption at Rest (Production):** AES-256-GCM via `FIELD_ENCRYPTION_KEY` for `paymentDetails`, `paystackSecretKey`, and `stripeSecretKey`; throws in `production` if missing.
-- **Return-URL Verification:** `?paid=true` redirects never mark an invoice `PAID` without server-side Paystack/Stripe settlement verification (`verifyAndConfirmInvoiceReturnPayment`).
-- **Base Security Headers:** `HSTS`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`, and CSP (`flowvo/next.config.ts`).
+- **Tenant Workspace & Public Capability Isolation:** Authenticated workspace API routes enforce `businessId: session.user.businessId`; customer-facing `/invoices/view/[id]` & `/invoices/[id]/print` enforce 256-bit `invoiceToken` capability URLs (`SET-SEC-002`); `POST /api/quotes/[id]/accept` strips `business` & `lead` secrets (`SET-SEC-001`).
+- **Webhook & Payment Integrity:** Fail-closed Svix HMAC-SHA256 verification + tenant isolation on Resend (`SET-SEC-003`), signature-first non-wildcard Paystack verification (`SET-SEC-004`), strict Stripe numeric timestamp / multi-`v1` / currency / Session lookup checks (`SET-SEC-005`), atomic `PAID` lock (`SET-SEC-006`), and `?paid=true` server-side gateway verification.
+- **SSRF, XSS, Uploads & CSRF:** Exact URL `.origin` equality in `isSameOrigin()` (`SET-SEC-007`), PNG/JPEG/WebP magic-byte verification (`SET-SEC-013`), Web Push browser-host SSRF allowlist (`SET-SEC-009`), HTML/href/header sanitization (`SET-SEC-012`), Turnstile fail-closed catch (`SET-SEC-016`), and `next@16.5.0` / `zod@4.6.7` / `nodemailer@10.6.3` (`found 0 vulnerabilities` in `npm audit --omit=dev`).
+- **Security Headers & Cache Control:** `HSTS`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`, CSP (`connect-src` with Turnstile), and `Cache-Control: no-store, private` on `/api/(.*)` and private routes (`flowvo/next.config.ts`).
 
-### Correction to Prior Documentation Discrepancy
-- Earlier audit notes stated receipt uploads validated binary magic bytes; direct code review confirms `flowvo/src/app/api/quotes/[id]/receipt/route.ts:19-27` currently checks only a base64 data-URI regex (`data:image/(png|jpeg|jpg|webp)`), **not** decoded file magic bytes. Tracked as **`SET-SEC-013`**.
-
-### Priority Remediation Queue (Phase 5 — Pending Owner Approval to Begin Code Changes)
-- **P0 (`SET-SEC-001`):** Remove raw `quote` (`include: { business: true }`) disclosure in `POST /api/quotes/[quoteToken]/accept` when `quote.status === "ACCEPTED"`.
-- **P1 (`SET-SEC-002`..`SET-SEC-010`):** Add cryptographic `invoiceToken` capability tokens for public invoice/print routes; convert Resend webhook to fail-closed Svix signature + tenant-scoped matching; fix Paystack pre-sig DB lookup & `undefined` ref `OR`; fix Stripe `NaN` timestamp, multi-`v1` signatures, currency checks, and Checkout Session ID query; make `processInvoicePaymentSuccess` & `paid` route atomic; tighten `isSameOrigin()` to exact URL `.origin` matching; enforce strict quote/invoice state transitions & full currency conversion math; prevent Web Push blind SSRF; and upgrade vulnerable runtime dependencies (`zod >=4.6.6`, `nodemailer >=10.1.4`, `next >=16.5.0`).
+### Remaining V2 Operational / Architectural Backlog
+- **Distributed Rate Limiting:** Replace bounded in-memory sliding-window store (`MAX_RATE_LIMIT_KEYS = 2000`) with Redis/Upstash if scaling horizontally across concurrent Vercel instances (`SET-SEC-014`).
+- **Nonce-Based CSP & Encryption Key Rotation:** Plan nonce-based script CSP (`SET-SEC-015`) and key-versioned rotation CLI workflow (`SET-SEC-017`).

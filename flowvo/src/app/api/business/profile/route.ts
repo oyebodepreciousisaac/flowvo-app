@@ -2,8 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getCurrentSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { isSameOrigin, encryptField, decryptField } from "@/lib/security";
+import { isSameOrigin, encryptField, decryptField, isSafeLogoUrl } from "@/lib/security";
 import { isValidGoogleReviewUrl } from "@/lib/review";
+import { SUPPORTED_CURRENCIES } from "@/lib/currency";
 
 const profileSchema = z.object({
   name: z.string().min(2, "Business name must be at least 2 characters").max(100),
@@ -19,7 +20,11 @@ const profileSchema = z.object({
   phone: z.string().max(40).optional().nullable(),
   address: z.string().max(300).optional().nullable(),
   country: z.string().max(10).optional(),
-  currency: z.string().max(6).optional(),
+  currency: z
+    .string()
+    .max(6)
+    .optional()
+    .refine((val) => !val || Boolean(SUPPORTED_CURRENCIES[val.toUpperCase()]), "Unsupported currency"),
   paymentGateway: z.enum(["MANUAL", "PAYSTACK", "STRIPE"]).optional(),
   paystackPublicKey: z.string().max(200).optional().nullable(),
   paystackSecretKey: z.string().max(200).optional().nullable(),
@@ -29,7 +34,12 @@ const profileSchema = z.object({
   paymentDetails: z.string().max(2000).optional().nullable(),
   quoteFollowUpDelayDays: z.coerce.number().int().min(1, "Must be at least 1 day").max(7, "Must be at most 7 days").optional(),
   reviewReminderDelayDays: z.coerce.number().int().min(1, "Must be at least 1 day").max(7, "Must be at most 7 days").optional(),
-  logoUrl: z.string().max(3000000).optional().nullable(),
+  logoUrl: z
+    .string()
+    .max(3000000)
+    .optional()
+    .nullable()
+    .refine((val) => isSafeLogoUrl(val), "Logo must be a valid PNG/JPEG/WebP image or HTTPS URL (SVG blocked)."),
   notificationPhone: z.string().max(50).optional().nullable(),
   bankName: z.string().max(100).optional().nullable(),
   bankCode: z.string().max(50).optional().nullable(),

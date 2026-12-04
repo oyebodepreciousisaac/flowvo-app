@@ -4,7 +4,7 @@ import { getCurrentSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { isSameOrigin } from "@/lib/security";
 import { computeQuoteTotals } from "@/lib/quote-pricing";
-import { formatAmount } from "@/lib/currency";
+import { formatAmount, SUPPORTED_CURRENCIES } from "@/lib/currency";
 
 const lineItemSchema = z.object({
   id: z.string().optional(),
@@ -15,7 +15,11 @@ const lineItemSchema = z.object({
 });
 
 const updateQuoteSchema = z.object({
-  currency: z.string().max(6).optional(),
+  currency: z
+    .string()
+    .max(6)
+    .optional()
+    .refine((val) => !val || Boolean(SUPPORTED_CURRENCIES[val.toUpperCase()]), "Unsupported currency"),
   lineItems: z.array(lineItemSchema).min(1, "At least one line item is required"),
   discountPence: z.number().int().min(0).optional().default(0),
   taxRateBps: z.number().int().min(0).max(10000).optional().default(0),

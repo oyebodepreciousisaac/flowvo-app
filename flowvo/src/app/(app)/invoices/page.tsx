@@ -68,6 +68,7 @@ export default async function InvoicesPage() {
 
   const serializedInvoices: InvoiceItemData[] = sortedInvoices.map((inv) => ({
     id: inv.id,
+    invoiceToken: inv.invoiceToken,
     invoiceNumber: inv.invoiceNumber,
     customerName: inv.customerName,
     customerEmail: inv.customerEmail,

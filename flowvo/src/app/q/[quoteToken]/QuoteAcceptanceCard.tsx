@@ -26,6 +26,7 @@ import { cleanNotesText } from "@/lib/bank-details";
 
 export interface PaymentInfo {
   invoiceId?: string | null;
+  invoiceToken?: string | null;
   invoiceNumber?: string | null;
   invoiceStatus?: string | null;
   paymentPhase?: string | null;
@@ -309,9 +310,9 @@ export function QuoteAcceptanceCard({
             )}
 
             <div className="pt-2 flex flex-col sm:flex-row items-center justify-center gap-3">
-              {paymentInfo?.invoiceId && (
+              {(paymentInfo?.invoiceToken || paymentInfo?.invoiceId) && (
                 <Link
-                  href={`/invoices/${paymentInfo.invoiceId}/print`}
+                  href={`/invoices/${paymentInfo.invoiceToken || paymentInfo.invoiceId}/print`}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-[var(--radius-md)] transition-colors shadow-sm"
