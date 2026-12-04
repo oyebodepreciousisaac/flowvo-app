@@ -14,15 +14,14 @@ export const metadata: Metadata = {
   },
   icons: {
     icon: [
-      { url: "/settlevo-icon.svg", type: "image/svg+xml" },
-      { url: "/favicon.ico", sizes: "any" },
-      { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
-      { url: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
+      { url: "/favicon.ico?v=4", sizes: "48x48 32x32 16x16", type: "image/x-icon" },
+      { url: "/icons/icon-192.png?v=4", sizes: "192x192", type: "image/png" },
+      { url: "/icons/icon-512.png?v=4", sizes: "512x512", type: "image/png" },
+      { url: "/settlevo-icon.svg?v=4", type: "image/svg+xml" },
     ],
-    shortcut: "/favicon.ico",
+    shortcut: ["/favicon.ico?v=4"],
     apple: [
-      { url: "/icons/apple-touch-icon.png", sizes: "180x180", type: "image/png" },
-      { url: "/settlevo-icon.svg", type: "image/svg+xml" },
+      { url: "/icons/apple-touch-icon.png?v=4", sizes: "180x180", type: "image/png" },
     ],
   },
 };

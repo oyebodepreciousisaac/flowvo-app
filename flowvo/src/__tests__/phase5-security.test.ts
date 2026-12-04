@@ -21,10 +21,12 @@ import { verifyStripeWebhookSignature } from "@/lib/stripe";
 import { processInvoicePaymentSuccess } from "@/lib/invoice-payment";
 import { reviewRequestHtml } from "@/lib/email-templates/review-request";
 import { POST as acceptQuotePost } from "@/app/api/quotes/[id]/accept/route";
+import { POST as tutorialDismissPost } from "@/app/api/business/tutorial-dismiss/route";
 import {
   POST as resendWebhookPost,
   verifyResendSvixSignature,
 } from "@/app/api/webhooks/resend/route";
+import * as authLib from "@/lib/auth";
 
 describe("Phase 5 Security Hardening & Regression Suite", () => {
   const originalEnv = { ...process.env };
@@ -409,6 +411,28 @@ describe("Phase 5 Security Hardening & Regression Suite", () => {
       expect(isValidGoogleReviewUrl("https://g.page/")).toBe(false);
       expect(isValidGoogleReviewUrl("https://g.page/r/Cy123456/review")).toBe(true);
       expect(isValidGoogleReviewUrl("https://www.google.com/maps/place/Settlevo")).toBe(true);
+    });
+  });
+
+  describe("First-Time Tutorial Dismissal Route Security", () => {
+    it("enforces same-origin CSRF (403) and session authentication (401)", async () => {
+      (process.env as Record<string, string | undefined>).NODE_ENV = "production";
+      process.env.NEXTAUTH_URL = "https://app.settlevo.com";
+
+      const crossOriginReq = new NextRequest("https://app.settlevo.com/api/business/tutorial-dismiss", {
+        method: "POST",
+        headers: { origin: "https://evil.example.com" },
+      });
+      const csrfRes = await tutorialDismissPost(crossOriginReq);
+      expect(csrfRes.status).toBe(403);
+
+      vi.spyOn(authLib, "getCurrentSession").mockResolvedValue(null);
+      const unauthReq = new NextRequest("https://app.settlevo.com/api/business/tutorial-dismiss", {
+        method: "POST",
+        headers: { origin: "https://app.settlevo.com" },
+      });
+      const unauthRes = await tutorialDismissPost(unauthReq);
+      expect(unauthRes.status).toBe(401);
     });
   });
 });

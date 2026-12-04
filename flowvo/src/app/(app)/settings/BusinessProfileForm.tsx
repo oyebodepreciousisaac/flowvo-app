@@ -30,10 +30,11 @@ import {
   type ServicePreset,
 } from "@/lib/business-presets";
 
-type SectionKey = "identity" | "catalog" | "payments" | "booking" | "automation";
+export type SectionKey = "identity" | "catalog" | "payments" | "booking" | "automation";
 
 interface BusinessProfileFormProps {
   appOrigin?: string;
+  activeSection?: SectionKey;
   initialBusiness: {
     name: string;
     slug: string;
@@ -74,11 +75,20 @@ function parsePence(val: string): number {
   return Math.round(num * 100);
 }
 
-export function BusinessProfileForm({ initialBusiness, appOrigin = "" }: BusinessProfileFormProps) {
+export function BusinessProfileForm({
+  initialBusiness,
+  appOrigin = "",
+  activeSection,
+}: BusinessProfileFormProps) {
   const router = useRouter();
 
-  // Compartment accordion state (respects URL hashes like #payments or #catalog)
-  const [openSection, setOpenSection] = useState<SectionKey | null>("identity");
+  // Compartment accordion state when rendered as multi-section view;
+  // when activeSection is set on dedicated sub-pages, only that section renders directly expanded.
+  const [openSection, setOpenSection] = useState<SectionKey | null>(activeSection ?? "identity");
+
+  const isSectionVisible = (key: SectionKey) => !activeSection || activeSection === key;
+  const isSectionOpen = (key: SectionKey) =>
+    activeSection ? activeSection === key : openSection === key;
 
   useEffect(() => {
     const syncFromHash = () => {
@@ -551,11 +561,28 @@ export function BusinessProfileForm({ initialBusiness, appOrigin = "" }: Busines
     });
 
     try {
-      const payload: Record<string, unknown> = {
-        name,
-        email,
+      const safeName = name.trim() || initialBusiness.name;
+      const safeEmail = email.trim() || initialBusiness.email;
+
+      const identityPayload: Record<string, unknown> = {
         phone: phone.trim() || null,
         address: address.trim() || null,
+        logoUrl: logoUrl.trim() || null,
+        notificationPhone: notificationPhone.trim() || null,
+        businessCategory,
+        workLabel: workLabel.trim() || "Orders & Jobs",
+        defaultBillingMode,
+        defaultDepositPercent:
+          defaultBillingMode === "SPLIT" && defaultDepositPercentStr.trim()
+            ? parseInt(defaultDepositPercentStr.trim(), 10)
+            : null,
+      };
+
+      const catalogPayload: Record<string, unknown> = {
+        servicePresets: serializedPresets,
+      };
+
+      const paymentsPayload: Record<string, unknown> = {
         country,
         currency,
         paymentGateway: enableOnlineCards ? paymentGateway : "MANUAL",
@@ -567,23 +594,29 @@ export function BusinessProfileForm({ initialBusiness, appOrigin = "" }: Busines
         paystackPublicKey: paystackPublicKey.trim() || null,
         stripePublishableKey: stripePublishableKey.trim() || null,
         paymentDetails: paymentDetailsJson,
+      };
+      if (paystackSecretKey) paymentsPayload.paystackSecretKey = paystackSecretKey.trim();
+      if (stripeSecretKey) paymentsPayload.stripeSecretKey = stripeSecretKey.trim();
+
+      const automationPayload: Record<string, unknown> = {
         googleReviewUrl: googleReviewUrl.trim() || null,
         quoteFollowUpDelayDays: Number(quoteFollowUpDelayDays),
         reviewReminderDelayDays: Number(reviewReminderDelayDays),
-        logoUrl: logoUrl.trim() || null,
-        notificationPhone: notificationPhone.trim() || null,
-        businessCategory,
-        workLabel: workLabel.trim() || "Orders & Jobs",
-        defaultBillingMode,
-        defaultDepositPercent:
-          defaultBillingMode === "SPLIT" && defaultDepositPercentStr.trim()
-            ? parseInt(defaultDepositPercentStr.trim(), 10)
-            : null,
-        servicePresets: serializedPresets,
       };
 
-      if (paystackSecretKey) payload.paystackSecretKey = paystackSecretKey.trim();
-      if (stripeSecretKey) payload.stripeSecretKey = stripeSecretKey.trim();
+      let payload: Record<string, unknown> = { name: safeName, email: safeEmail };
+      if (!activeSection || activeSection === "identity") {
+        payload = { ...payload, ...identityPayload };
+      }
+      if (!activeSection || activeSection === "catalog") {
+        payload = { ...payload, ...catalogPayload };
+      }
+      if (!activeSection || activeSection === "payments") {
+        payload = { ...payload, ...paymentsPayload };
+      }
+      if (!activeSection || activeSection === "automation") {
+        payload = { ...payload, ...automationPayload };
+      }
 
       const res = await fetch("/api/business/profile", {
         method: "PATCH",
@@ -629,10 +662,12 @@ export function BusinessProfileForm({ initialBusiness, appOrigin = "" }: Busines
       )}
 
       {/* ── 1. Business Identity & Workspace Type ── */}
+      {isSectionVisible("identity") && (
       <div
         id="identity"
         className="bg-[var(--color-surface)] rounded-[var(--radius-lg)] border border-[var(--color-border)] shadow-[var(--shadow-card)] overflow-hidden"
       >
+        {!activeSection && (
         <button
           type="button"
           onClick={() => toggleSection("identity")}
@@ -666,9 +701,10 @@ export function BusinessProfileForm({ initialBusiness, appOrigin = "" }: Busines
             }`}
           />
         </button>
+        )}
 
-        {openSection === "identity" && (
-          <div className="px-4 sm:px-6 pb-6 pt-4 border-t border-[var(--color-border)] space-y-5">
+        {isSectionOpen("identity") && (
+          <div className={`px-4 sm:px-6 pb-6 ${activeSection ? "pt-5" : "pt-4 border-t border-[var(--color-border)]"} space-y-5`}>
             {/* Business Logo Upload (Primary Position) */}
             <div
               id="logo"
@@ -897,12 +933,15 @@ export function BusinessProfileForm({ initialBusiness, appOrigin = "" }: Busines
           </div>
         )}
       </div>
+      )}
 
       {/* ── 2. Service & Item Catalog ── */}
+      {isSectionVisible("catalog") && (
       <div
         id="catalog"
         className="bg-[var(--color-surface)] rounded-[var(--radius-lg)] border border-[var(--color-border)] shadow-[var(--shadow-card)] overflow-hidden"
       >
+        {!activeSection && (
         <button
           type="button"
           onClick={() => toggleSection("catalog")}
@@ -928,9 +967,10 @@ export function BusinessProfileForm({ initialBusiness, appOrigin = "" }: Busines
             }`}
           />
         </button>
+        )}
 
-        {openSection === "catalog" && (
-          <div className="px-4 sm:px-6 pb-6 pt-4 border-t border-[var(--color-border)] space-y-4">
+        {isSectionOpen("catalog") && (
+          <div className={`px-4 sm:px-6 pb-6 ${activeSection ? "pt-5" : "pt-4 border-t border-[var(--color-border)]"} space-y-4`}>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-xs text-[var(--color-text-secondary)]">
                 Your saved items appear as 1-tap presets when building quotes or direct invoices.
@@ -1045,12 +1085,15 @@ export function BusinessProfileForm({ initialBusiness, appOrigin = "" }: Busines
           </div>
         )}
       </div>
+      )}
 
       {/* ── 3. Bank Account & Payments ── */}
+      {isSectionVisible("payments") && (
       <div
         id="payments"
         className="bg-[var(--color-surface)] rounded-[var(--radius-lg)] border border-[var(--color-border)] shadow-[var(--shadow-card)] overflow-hidden"
       >
+        {!activeSection && (
         <button
           type="button"
           onClick={() => toggleSection("payments")}
@@ -1076,9 +1119,10 @@ export function BusinessProfileForm({ initialBusiness, appOrigin = "" }: Busines
             }`}
           />
         </button>
+        )}
 
-        {openSection === "payments" && (
-          <div className="px-4 sm:px-6 pb-6 pt-4 border-t border-[var(--color-border)] space-y-5">
+        {isSectionOpen("payments") && (
+          <div className={`px-4 sm:px-6 pb-6 ${activeSection ? "pt-5" : "pt-4 border-t border-[var(--color-border)]"} space-y-5`}>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider mb-1">
@@ -1373,12 +1417,15 @@ export function BusinessProfileForm({ initialBusiness, appOrigin = "" }: Busines
           </div>
         )}
       </div>
+      )}
 
       {/* ── 4. Public Request Link & URL ── */}
+      {isSectionVisible("booking") && (
       <div
         id="booking"
         className="bg-[var(--color-surface)] rounded-[var(--radius-lg)] border border-[var(--color-border)] shadow-[var(--shadow-card)] overflow-hidden"
       >
+        {!activeSection && (
         <button
           type="button"
           onClick={() => toggleSection("booking")}
@@ -1404,9 +1451,10 @@ export function BusinessProfileForm({ initialBusiness, appOrigin = "" }: Busines
             }`}
           />
         </button>
+        )}
 
-        {openSection === "booking" && (
-          <div className="px-4 sm:px-6 pb-6 pt-4 border-t border-[var(--color-border)] space-y-4">
+        {isSectionOpen("booking") && (
+          <div className={`px-4 sm:px-6 pb-6 ${activeSection ? "pt-5" : "pt-4 border-t border-[var(--color-border)]"} space-y-4`}>
             <p className="text-xs text-[var(--color-text-secondary)]">
               Put this link in your Instagram bio, WhatsApp status, or website so customers can request orders or services directly.
             </p>
@@ -1475,12 +1523,15 @@ export function BusinessProfileForm({ initialBusiness, appOrigin = "" }: Busines
           </div>
         )}
       </div>
+      )}
 
       {/* ── 5. Follow-Ups & Google Reviews ── */}
+      {isSectionVisible("automation") && (
       <div
         id="automation"
         className="bg-[var(--color-surface)] rounded-[var(--radius-lg)] border border-[var(--color-border)] shadow-[var(--shadow-card)] overflow-hidden"
       >
+        {!activeSection && (
         <button
           type="button"
           onClick={() => toggleSection("automation")}
@@ -1506,9 +1557,10 @@ export function BusinessProfileForm({ initialBusiness, appOrigin = "" }: Busines
             }`}
           />
         </button>
+        )}
 
-        {openSection === "automation" && (
-          <div className="px-4 sm:px-6 pb-6 pt-4 border-t border-[var(--color-border)] space-y-4">
+        {isSectionOpen("automation") && (
+          <div className={`px-4 sm:px-6 pb-6 ${activeSection ? "pt-5" : "pt-4 border-t border-[var(--color-border)]"} space-y-4`}>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider mb-1">
@@ -1563,6 +1615,7 @@ export function BusinessProfileForm({ initialBusiness, appOrigin = "" }: Busines
           </div>
         )}
       </div>
+      )}
     </form>
   );
 }

@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
+import { usePathname } from "next/navigation";
 import {
   ArrowLeft,
   ArrowRight,
@@ -13,7 +14,12 @@ import {
   X,
 } from "lucide-react";
 
-const TUTORIAL_STORAGE_KEY = "settlevo_tutorial_done";
+const TUTORIAL_STORAGE_PREFIX = "settlevo_tutorial_done";
+
+interface FirstTimeTutorialModalProps {
+  businessId?: string;
+  isFirstTimeUser?: boolean;
+}
 
 interface TutorialStep {
   title: string;
@@ -58,24 +64,50 @@ const STEPS: TutorialStep[] = [
   },
 ];
 
-export function FirstTimeTutorialModal() {
+export function FirstTimeTutorialModal({
+  businessId,
+  isFirstTimeUser = false,
+}: FirstTimeTutorialModalProps) {
+  const pathname = usePathname();
   const [isOpen, setIsOpen] = useState(false);
   const [stepIndex, setStepIndex] = useState(0);
+
+  const storageKey = businessId
+    ? `${TUTORIAL_STORAGE_PREFIX}_${businessId}`
+    : TUTORIAL_STORAGE_PREFIX;
+
+  const dismissTutorial = useCallback(() => {
+    setIsOpen(false);
+    try {
+      localStorage.setItem(storageKey, "1");
+      localStorage.setItem(TUTORIAL_STORAGE_PREFIX, "1");
+    } catch {
+      // Ignore storage failures
+    }
+    void fetch("/api/business/tutorial-dismiss", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+    }).catch(() => {});
+  }, [storageKey]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
 
     let autoTimer: number | undefined;
-    try {
-      const done = localStorage.getItem(TUTORIAL_STORAGE_KEY);
-      if (!done) {
-        autoTimer = window.setTimeout(() => {
-          setStepIndex(0);
-          setIsOpen(true);
-        }, 650);
+    // Only auto-open once for genuinely brand-new zero-activity accounts landing on /dashboard
+    if (isFirstTimeUser && pathname === "/dashboard") {
+      try {
+        const done =
+          localStorage.getItem(storageKey) || localStorage.getItem(TUTORIAL_STORAGE_PREFIX);
+        if (!done) {
+          autoTimer = window.setTimeout(() => {
+            setStepIndex(0);
+            setIsOpen(true);
+          }, 650);
+        }
+      } catch {
+        // Ignore storage access errors in private mode
       }
-    } catch {
-      // Ignore storage access errors in private mode
     }
 
     const handleOpen = () => {
@@ -88,16 +120,7 @@ export function FirstTimeTutorialModal() {
       if (autoTimer !== undefined) window.clearTimeout(autoTimer);
       window.removeEventListener("settlevo:open-tutorial", handleOpen);
     };
-  }, []);
-
-  const dismissTutorial = () => {
-    setIsOpen(false);
-    try {
-      localStorage.setItem(TUTORIAL_STORAGE_KEY, "1");
-    } catch {
-      // Ignore storage failures
-    }
-  };
+  }, [isFirstTimeUser, pathname, storageKey]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -112,7 +135,7 @@ export function FirstTimeTutorialModal() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isOpen]);
+  }, [isOpen, dismissTutorial]);
 
   if (!isOpen) return null;
 

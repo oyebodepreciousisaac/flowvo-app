@@ -240,7 +240,7 @@ export default async function DashboardPage() {
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
             <Link
-              href="/settings#payments"
+              href="/settings/payments"
               className={`flex items-center gap-3 p-3 rounded-[var(--radius-md)] border text-xs transition-colors ${
                 hasPaymentSetup
                   ? "border-emerald-200 dark:border-emerald-800/50 bg-[var(--color-success-bg)]/50 text-[var(--color-text-secondary)]"
@@ -261,7 +261,7 @@ export default async function DashboardPage() {
             </Link>
 
             <Link
-              href="/settings#catalog"
+              href="/settings/catalog"
               className={`flex items-center gap-3 p-3 rounded-[var(--radius-md)] border text-xs transition-colors ${
                 hasCatalogOrBranding
                   ? "border-emerald-200 dark:border-emerald-800/50 bg-[var(--color-success-bg)]/50 text-[var(--color-text-secondary)]"

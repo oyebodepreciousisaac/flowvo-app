@@ -1,7 +1,7 @@
 # Settlevo — Security Architecture & Assessment Programme
 
 > **Application Root:** `flowvo/` (Phase 5 Hardened & Verified: December 4, 2026)  
-> **Regression Verification:** Verified via `cd flowvo && npm test` (`17 files, 123 / 123 tests passing`), `npx tsc --noEmit`, `npm run lint` (`0` errors), `next build` (`16.5.0`), and `npm audit --omit=dev` (`found 0 vulnerabilities`)  
+> **Regression Verification:** Verified via `cd flowvo && npm test` (`17 files, 124 / 124 tests passing`), `npx tsc --noEmit`, `npm run lint` (`0` errors), `next build` (`16.5.0`), and `npm audit --omit=dev` (`found 0 vulnerabilities`)  
 > **Overall Posture:** **16 CLOSED / VERIFIED | 2 MITIGATED (V1 Complete; V2 Distributed Redis / Key-Rotation Runbook Optional) | 0 OPEN P0/P1** — Ready for staging/production deployment pending live Vercel env var & post-deploy header check
 
 ---

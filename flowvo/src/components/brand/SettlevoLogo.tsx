@@ -241,9 +241,9 @@ export function SettlevoLogo({
         </span>
         {showSubtitle && (
           <span
-            className={`text-[10px] uppercase font-semibold tracking-wider mt-1 ${subtitleColorClass}`}
+            className={`text-[11px] font-medium tracking-normal mt-1 ${subtitleColorClass}`}
           >
-            Lead-to-Cash Automation
+            Keep Every Job and Payment on Track.
           </span>
         )}
       </div>
@@ -262,9 +262,9 @@ export function SettlevoLogo({
         </span>
         {showSubtitle && (
           <span
-            className={`text-[10px] uppercase font-semibold tracking-wider mt-0.5 ${subtitleColorClass}`}
+            className={`text-[11px] font-medium tracking-normal mt-0.5 ${subtitleColorClass}`}
           >
-            Lead-to-Cash
+            Keep Every Job and Payment on Track.
           </span>
         )}
       </div>

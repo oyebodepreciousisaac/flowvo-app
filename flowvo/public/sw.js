@@ -1,8 +1,9 @@
 // Settlevo Progressive Web App Service Worker
-const CACHE_NAME = 'settlevo-cache-v3';
+const CACHE_NAME = 'settlevo-cache-v4';
 const PRECACHE_ASSETS = [
   '/offline.html',
   '/manifest.json',
+  '/favicon.ico',
   '/settlevo-icon.svg',
   '/settlevo-logo.svg',
   '/icons/icon-192.png',
@@ -57,14 +58,32 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Public images/icons & immutable production _next/static chunks -> Cache-first with network fallback
+  // Public images/icons & immutable production _next/static chunks
+  // Icons & favicons revalidate in background so brand icon updates always reflect immediately
   if (
-    (!isLocalDev && url.pathname.startsWith('/_next/static/')) ||
     url.pathname.startsWith('/icons/') ||
     url.pathname.endsWith('.svg') ||
     url.pathname.endsWith('.png') ||
     url.pathname.endsWith('.ico')
   ) {
+    event.respondWith(
+      caches.open(CACHE_NAME).then(async (cache) => {
+        const cachedResponse = await cache.match(request);
+        const networkPromise = fetch(request)
+          .then((networkResponse) => {
+            if (networkResponse && networkResponse.status === 200) {
+              cache.put(request, networkResponse.clone());
+            }
+            return networkResponse;
+          })
+          .catch(() => cachedResponse);
+        return cachedResponse || networkPromise;
+      })
+    );
+    return;
+  }
+
+  if (!isLocalDev && url.pathname.startsWith('/_next/static/')) {
     event.respondWith(
       caches.match(request).then((cachedResponse) => {
         if (cachedResponse) {

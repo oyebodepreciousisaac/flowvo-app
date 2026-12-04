@@ -593,7 +593,7 @@ export function NotificationBell() {
             </button>
 
             <Link
-              href="/settings#automation"
+              href="/settings/automation"
               onClick={() => setOpen(false)}
               className="text-[11px] font-medium text-[var(--color-primary)] hover:underline"
             >

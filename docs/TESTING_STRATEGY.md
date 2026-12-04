@@ -1,8 +1,8 @@
 # Settlevo — Automated Testing Suite & QA Test Matrix
 
 > **Testing Framework:** Vitest v2.1.9  
-> **Latest Full Verification Run (`cd flowvo && npm test`):** **17 Test Files Passing | 123 of 123 Automated Tests Passing**  
-> **Execution Duration:** ~164.25s (sequential files against live Neon PostgreSQL for integration slices)
+> **Latest Full Verification Run (`cd flowvo && npm test`):** **17 Test Files Passing | 124 of 124 Automated Tests Passing**  
+> **Execution Duration:** ~254.44s (sequential files against live Neon PostgreSQL for integration slices)
 
 ---
 
@@ -18,7 +18,7 @@
 
 | Suite File | Scope / Slice | Tests | Status | Execution Focus |
 | :--- | :--- | :---: | :---: | :--- |
-| `phase5-security.test.ts` | Phase 5 Security Regression Suite | 13 | **PASS** | Secret-leak stripping, `invoiceToken` paths, Resend Svix & tenant isolation, Stripe `NaN`/rotation, atomic lock, exact-origin CSRF, Web Push SSRF, magic bytes, XSS/redirects |
+| `phase5-security.test.ts` | Phase 5 Security Regression Suite | 14 | **PASS** | Secret-leak stripping, `invoiceToken` paths, Resend Svix & tenant isolation, Stripe `NaN`/rotation, atomic lock, exact-origin CSRF, Web Push SSRF, magic bytes, XSS/redirects, tutorial dismiss CSRF/auth |
 | `security-remediation.test.ts` | Security Remediation | 15 | **PASS** | Webhook signatures, return-payment server verification, AES key guard, receipt auth |
 | `slice-a-payments.test.ts` | Payment Rails | 15 | **PASS** | Paystack subaccounts, Stripe checkout, payment idempotency, FX & formatting |
 | `slice-d-security.test.ts` | Cryptography & Passwords | 9 | **PASS** | AES-256-GCM encryption/decryption, token entropy, password rules |
@@ -35,7 +35,7 @@
 | `reports.test.ts` | Business Reports | 5 | **PASS** | Weekly, monthly, quarterly, yearly & custom date reports, repeat buyers, top customers & services |
 | `platform-admin.test.ts` | Platform Owner Auth & Allowlist | 9 | **PASS** | Fail-closed email allowlist, base64/raw bcrypt verification, HMAC session tokens, `/admin` routes |
 | `live-status.test.ts` | Live Sync API | 1 | **PASS** | Workspace badge counts & fingerprint computation |
-| **TOTAL** | **17 Test Files** | **123** | **PASS** | **123 / 123 Passed (0 skipped, 0 failed)** |
+| **TOTAL** | **17 Test Files** | **124** | **PASS** | **124 / 124 Passed (0 skipped, 0 failed)** |
 
 ---
 
@@ -43,7 +43,7 @@
 
 ```bash
 cd flowvo
-npm test          # Full Vitest suite (17 files, 123 tests)
+npm test          # Full Vitest suite (17 files, 124 tests)
 npm run build     # Next.js TypeScript + production bundle verification
 npm run lint      # ESLint static checks
 ```

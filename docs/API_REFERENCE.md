@@ -87,6 +87,7 @@ All routes below enforce active `getCurrentSession()`, strict `businessId` tenan
 
 ### 3.5 Business Profile, Catalog & Banking
 - `PATCH /api/business/profile` — Update business details, `slug`, `businessCategory`, `workLabel`, `defaultBillingMode`, `servicePresets`, bank details (AES-256-GCM encrypted), gateway keys, logo, and reminder delays.
+- `POST /api/business/tutorial-dismiss` — Same-origin CSRF + session-protected endpoint persisting first-time onboarding walkthrough dismissal (`onboarding.tutorial_dismissed` in `ActivityLog`).
 - `POST /api/business/payment-test` — Verify Paystack/Stripe API keys.
 - `GET /api/banks/nigeria` — List Nigerian banks via Paystack.
 - `POST /api/banks/resolve` — Resolve NUBAN account holder name.

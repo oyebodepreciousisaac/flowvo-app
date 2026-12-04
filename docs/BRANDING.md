@@ -1,8 +1,10 @@
 # Settlevo — Locked Brand & Logo Specification
 
-> **Status:** Locked Canonical Brand Specification (`Breakout Seal v1.0`)  
+> **Status:** Locked Canonical Brand Specification (`Breakout Seal v1.1`)  
 > **Primary Product:** Settlevo — Order-to-Payment Operating System (`flowvo/`)  
-> **Purpose:** Single source of truth for logo geometry, color tokens, background variants, typography, and export assets across product UI, PWA icons, customer documents, and infographics.
+> **Official Brand Tagline:** `Keep Every Job and Payment on Track.`  
+> **Target Audience:** Solo entrepreneurs and small custom-order, freelance, trade, and general service businesses  
+> **Purpose:** Single source of truth for logo geometry, color tokens, background variants, typography, and export assets across product UI, PWA icons, customer documents, and marketing infographics. (See [SETTLEVO_DESIGN_SYSTEM.md](./marketing/SETTLEVO_DESIGN_SYSTEM.md) for campaign templates & infographic standards.)
 
 ---
 
@@ -68,12 +70,13 @@ The geometry **never changes** across backgrounds. Only the **escaping checkmark
 
 ## 4. Typography & Horizontal Lockup
 
-- **Primary Font Family:** `Inter` (`700` Bold for `"Settlevo"`, `600` SemiBold for optional subtitle)
+- **Primary Font Family:** `Inter` (`700` Bold for `"Settlevo"`, `500`–`600` for tagline)
 - **Wordmark Styling:** `"Settlevo"`, `letter-spacing: -0.035em`, line-height `1`
-- **Optional Tagline:** `ORDER-TO-PAYMENT OS` or `LEAD-TO-CASH` (uppercase, `letter-spacing: 0.08em`)
+- **Official Tagline:** `Keep Every Job and Payment on Track.` (sentence-case, clean tracking, replacing legacy `"Order-to-Payment OS"` / `"Lead-to-Cash"` subtitles in lockups)
+- **Horizontal Lockup ViewBox:** `0 0 264 48` (mark in `0..48`, wordmark & tagline starting at `x=56`)
 - **Wordmark Text Colors:**
-  - Light / Yellow backgrounds: `#1A1D1A` (subtitle `#5C6662`)
-  - Black / Dark / Brand Teal backgrounds: `#FFFFFF` (subtitle `#A7F3D0` at `80%` opacity or `#9AA3C2`)
+  - Light / Yellow backgrounds: `#1A1D1A` (tagline `#4A5150`)
+  - Black / Dark / Brand Teal backgrounds: `#FFFFFF` (tagline `#A7F3D0` at `90%` opacity or `#D1FAE5`)
 
 ---
 

@@ -31,6 +31,7 @@ describe("Progressive Web App (PWA) Architecture & Assets", () => {
 
   it("verifies all PWA icon assets exist on disk with valid file sizes", () => {
     const icons = [
+      "favicon.ico",
       "icons/icon-192.png",
       "icons/icon-512.png",
       "icons/icon-maskable-512.png",
@@ -84,10 +85,12 @@ describe("Progressive Web App (PWA) Architecture & Assets", () => {
     expect(isPublicPath("/icons/icon-192.png")).toBe(true);
     expect(isPublicPath("/icons/icon-512.png")).toBe(true);
     expect(isPublicPath("/settlevo-icon.svg")).toBe(true);
+    expect(isPublicPath("/favicon.ico")).toBe(true);
 
     // Ensure protected operator routes still require authentication
     expect(isPublicPath("/dashboard")).toBe(false);
     expect(isPublicPath("/api/quotes")).toBe(false);
     expect(isPublicPath("/settings")).toBe(false);
+    expect(isPublicPath("/settings/payments")).toBe(false);
   });
 });
