@@ -1,5 +1,9 @@
 // Settlevo Progressive Web App Service Worker
-const CACHE_NAME = 'settlevo-cache-v4';
+const CACHE_NAME = 'settlevo-cache-v6';
+const PAGE_CACHE = 'settlevo-pages-v6';
+const DATA_CACHE = 'settlevo-data-v6';
+const ACTIVE_CACHES = new Set([CACHE_NAME, PAGE_CACHE, DATA_CACHE]);
+
 const PRECACHE_ASSETS = [
   '/offline.html',
   '/manifest.json',
@@ -9,86 +13,148 @@ const PRECACHE_ASSETS = [
   '/icons/icon-192.png',
   '/icons/icon-512.png',
   '/icons/icon-maskable-512.png',
-  '/icons/apple-touch-icon.png'
+  '/icons/apple-touch-icon.png',
 ];
+
+const WORKSPACE_PREFIXES = [
+  '/dashboard',
+  '/leads',
+  '/quotes',
+  '/jobs',
+  '/invoices',
+  '/reports',
+  '/settings',
+];
+
+const SAFE_READ_API_PREFIXES = [
+  '/api/live/status',
+  '/api/notifications',
+  '/api/leads',
+  '/api/banks/nigeria',
+];
+
+function isWorkspacePagePath(pathname) {
+  return WORKSPACE_PREFIXES.some(
+    (prefix) => pathname === prefix || pathname.startsWith(prefix + '/')
+  );
+}
+
+function isSafeReadApiPath(pathname) {
+  return SAFE_READ_API_PREFIXES.some(
+    (prefix) => pathname === prefix || pathname.startsWith(prefix + '/')
+  );
+}
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then(async (cache) => {
-      // Use allSettled so one failed asset does not block SW activation
-      await Promise.allSettled(
-        PRECACHE_ASSETS.map((url) => cache.add(url))
-      );
-    }).then(() => self.skipWaiting())
+    caches
+      .open(CACHE_NAME)
+      .then(async (cache) => {
+        await Promise.allSettled(
+          PRECACHE_ASSETS.map((url) => cache.add(new Request(url, { cache: 'reload' })))
+        );
+      })
+      .then(() => self.skipWaiting())
   );
 });
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((cacheNames) => {
-      return Promise.all(
-        cacheNames.map((name) => {
-          if (name !== CACHE_NAME) {
-            return caches.delete(name);
-          }
-        })
-      );
-    }).then(() => self.clients.claim())
+    caches
+      .keys()
+      .then((cacheNames) =>
+        Promise.all(
+          cacheNames.map((name) => {
+            if (!ACTIVE_CACHES.has(name)) {
+              return caches.delete(name);
+            }
+          })
+        )
+      )
+      .then(() => self.clients.claim())
   );
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SETTLEVO_CLEAR_PRIVATE_CACHE') {
+    event.waitUntil(
+      Promise.all([caches.delete(PAGE_CACHE), caches.delete(DATA_CACHE)])
+    );
+  }
 });
 
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   const url = new URL(request.url);
 
-  // Skip cross-origin requests
   if (url.origin !== self.location.origin) {
     return;
   }
 
-  // Never cache API routes, non-GET mutations, or dev/Next runtime bundles on localhost
   const isLocalDev =
     self.location.hostname === 'localhost' || self.location.hostname === '127.0.0.1';
-  if (url.pathname.startsWith('/api/') || request.method !== 'GET') {
+
+  // Skip caching on non-GET mutations or sensitive auth/webhook/admin APIs
+  if (request.method !== 'GET') {
     return;
   }
 
-  // Skip _next/static caching on localhost so HMR/rebuilds never serve stale JS chunks
+  // Safe workspace GET APIs -> Network-first with offline cache fallback
+  if (url.pathname.startsWith('/api/')) {
+    if (isSafeReadApiPath(url.pathname)) {
+      event.respondWith(
+        fetch(request)
+          .then((networkResponse) => {
+            if (networkResponse && networkResponse.status === 200) {
+              const clone = networkResponse.clone();
+              caches.open(DATA_CACHE).then((cache) => cache.put(request, clone));
+            }
+            return networkResponse;
+          })
+          .catch(async () => {
+            const cached = await caches.match(request);
+            if (cached) return cached;
+            return new Response(JSON.stringify({ offline: true, error: 'Offline' }), {
+              status: 503,
+              headers: { 'Content-Type': 'application/json' },
+            });
+          })
+      );
+    }
+    return;
+  }
+
   if (url.pathname.startsWith('/_next/static/') && isLocalDev) {
     return;
   }
 
-  // Public images/icons & immutable production _next/static chunks
-  // Icons & favicons revalidate in background so brand icon updates always reflect immediately
+  // Manifest, favicons, and brand icons -> Network-first with cache fallback
   if (
+    url.pathname === '/manifest.json' ||
     url.pathname.startsWith('/icons/') ||
     url.pathname.endsWith('.svg') ||
     url.pathname.endsWith('.png') ||
     url.pathname.endsWith('.ico')
   ) {
     event.respondWith(
-      caches.open(CACHE_NAME).then(async (cache) => {
-        const cachedResponse = await cache.match(request);
-        const networkPromise = fetch(request)
-          .then((networkResponse) => {
-            if (networkResponse && networkResponse.status === 200) {
-              cache.put(request, networkResponse.clone());
-            }
-            return networkResponse;
-          })
-          .catch(() => cachedResponse);
-        return cachedResponse || networkPromise;
-      })
+      fetch(request)
+        .then((networkResponse) => {
+          if (networkResponse && networkResponse.status === 200) {
+            const clone = networkResponse.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
+          }
+          return networkResponse;
+        })
+        .catch(() => caches.match(request))
     );
     return;
   }
 
+  // Immutable Next.js production bundles -> Cache-first with network fallback
   if (!isLocalDev && url.pathname.startsWith('/_next/static/')) {
     event.respondWith(
       caches.match(request).then((cachedResponse) => {
-        if (cachedResponse) {
-          return cachedResponse;
-        }
+        if (cachedResponse) return cachedResponse;
         return fetch(request).then((networkResponse) => {
           if (networkResponse && networkResponse.status === 200) {
             const clone = networkResponse.clone();
@@ -101,17 +167,43 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Navigation / Page Requests -> Network-first with offline fallback
+  // Next.js RSC client navigation payloads (? _rsc=) for workspace pages
+  if (!isLocalDev && url.searchParams.has('_rsc') && isWorkspacePagePath(url.pathname)) {
+    event.respondWith(
+      fetch(request)
+        .then((networkResponse) => {
+          if (networkResponse && networkResponse.status === 200) {
+            const clone = networkResponse.clone();
+            caches.open(PAGE_CACHE).then((cache) => cache.put(request, clone));
+          }
+          return networkResponse;
+        })
+        .catch(() => caches.match(request))
+    );
+    return;
+  }
+
+  // Page navigations -> Network-first; cache workspace pages for offline continuity
   if (request.mode === 'navigate') {
     event.respondWith(
       fetch(request)
         .then((networkResponse) => {
+          if (
+            !isLocalDev &&
+            networkResponse &&
+            networkResponse.status === 200 &&
+            !networkResponse.redirected &&
+            isWorkspacePagePath(url.pathname)
+          ) {
+            const clone = networkResponse.clone();
+            caches.open(PAGE_CACHE).then((cache) => cache.put(request, clone));
+          }
           return networkResponse;
         })
-        .catch(() => {
-          return caches.match(request).then((cachedResponse) => {
-            return cachedResponse || caches.match('/offline.html');
-          });
+        .catch(async () => {
+          const cached = await caches.match(request);
+          if (cached) return cached;
+          return caches.match('/offline.html');
         })
     );
     return;
@@ -145,8 +237,8 @@ self.addEventListener('push', (event) => {
   event.waitUntil(
     self.registration.showNotification(data.title, {
       body: data.body,
-      icon: '/icons/icon-192.png',
-      badge: '/icons/icon-192.png',
+      icon: '/icons/icon-192.png?v=6',
+      badge: '/icons/icon-192.png?v=6',
       tag: data.tag,
       renotify: true,
       data: { url: data.url },
@@ -159,15 +251,15 @@ self.addEventListener('notificationclick', (event) => {
   const targetUrl = (event.notification.data && event.notification.data.url) || '/dashboard';
 
   event.waitUntil(
-    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
-      for (const client of clientList) {
-        if ('focus' in client) {
+    clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
+      for (const client of windowClients) {
+        if (client.url && 'focus' in client) {
           client.navigate(targetUrl);
           return client.focus();
         }
       }
-      if (self.clients.openWindow) {
-        return self.clients.openWindow(targetUrl);
+      if (clients.openWindow) {
+        return clients.openWindow(targetUrl);
       }
     })
   );

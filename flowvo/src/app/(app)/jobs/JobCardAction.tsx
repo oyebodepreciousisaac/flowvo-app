@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { CheckCircle2, FileText, AlertCircle } from "lucide-react";
+import { enqueueOfflineAction } from "@/lib/offline-queue";
 
 interface JobCardActionProps {
   jobId: string;
@@ -28,10 +29,25 @@ export function JobCardAction({
   const [showModal, setShowModal] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [queuedOffline, setQueuedOffline] = useState(false);
 
   async function handleMarkComplete() {
     setLoading(true);
     setErrorMsg(null);
+
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      enqueueOfflineAction({
+        endpoint: `/api/jobs/${jobId}`,
+        method: "PATCH",
+        body: { status: "COMPLETE" },
+        label: `Complete ${workLower} for ${customerName}`,
+      });
+      setQueuedOffline(true);
+      setShowModal(false);
+      setLoading(false);
+      return;
+    }
+
     try {
       const res = await fetch(`/api/jobs/${jobId}`, {
         method: "PATCH",
@@ -46,10 +62,26 @@ export function JobCardAction({
       setShowModal(false);
       router.refresh();
     } catch {
-      setErrorMsg("A network error occurred.");
+      enqueueOfflineAction({
+        endpoint: `/api/jobs/${jobId}`,
+        method: "PATCH",
+        body: { status: "COMPLETE" },
+        label: `Complete ${workLower} for ${customerName}`,
+      });
+      setQueuedOffline(true);
+      setShowModal(false);
     } finally {
       setLoading(false);
     }
+  }
+
+  if (queuedOffline) {
+    return (
+      <span className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-[var(--radius-md)] bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200 border border-amber-200 dark:border-amber-800">
+        <CheckCircle2 className="w-3.5 h-3.5" />
+        <span>Queued offline</span>
+      </span>
+    );
   }
 
   if (status === "COMPLETE") {

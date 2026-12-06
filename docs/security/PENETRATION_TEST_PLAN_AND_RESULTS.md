@@ -31,7 +31,7 @@
 | `npx tsc --noEmit` | Full TypeScript compilation across `flowvo/src` | **PASS** | 0 errors |
 | `npm run lint` | ESLint static rules | **PASS** | 0 errors, 34 pre-existing warnings |
 | `npm run build` | Next.js `16.5.0` (Turbopack) production bundle + 44 static/dynamic routes | **PASS** | Compiled cleanly |
-| `npm test` (`vitest run`) | All 17 suites (incl. `phase5-security`, `security-remediation`, `platform-admin`, `notifications`, `reports`, `slice1..7`) | **PASS** | `17 / 17` files, `124 / 124` tests passing (`0` failed, `0` skipped, `254.44s`) |
+| `npm test` (`vitest run`) | All 17 suites (incl. `phase5-security`, `security-remediation`, `platform-admin`, `notifications`, `reports`, `slice1..7`) | **PASS** | `17 / 17` files, `125 / 125` tests passing (`0` failed, `0` skipped, `189.15s`) |
 | `npm audit --omit=dev` | Production runtime dependencies | **PASS** | **`found 0 vulnerabilities`** |
 
 ---

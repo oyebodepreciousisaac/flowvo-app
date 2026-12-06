@@ -21,8 +21,10 @@ import { ThemeToggle } from "@/components/layout/ThemeToggle";
 import { NotificationBell } from "@/components/layout/NotificationBell";
 import { SettlevoLogo } from "@/components/brand/SettlevoLogo";
 import { MobileInstallPrompt } from "@/components/pwa/MobileInstallPrompt";
+import { OfflineSyncBanner } from "@/components/pwa/OfflineSyncBanner";
 import { FirstTimeTutorialModal } from "@/components/onboarding/FirstTimeTutorialModal";
 import { isPwaInstalled, triggerNativeInstall } from "@/lib/pwa";
+import { notifyClearPrivateServiceWorkerCache } from "@/lib/offline-queue";
 
 interface AppShellProps {
   children: React.ReactNode;
@@ -164,7 +166,11 @@ export function AppShell({
                   {user?.business?.name || "Solo Operator"}
                 </p>
               </div>
-              <form action="/api/auth/logout" method="POST">
+              <form
+                action="/api/auth/logout"
+                method="POST"
+                onSubmit={() => notifyClearPrivateServiceWorkerCache()}
+              >
                 <button
                   type="submit"
                   className="w-full flex items-center gap-3 px-3 py-2 rounded-[var(--radius-md)] text-sm font-medium text-[var(--color-text-muted)] hover:text-[var(--color-error)] hover:bg-red-50 transition-colors cursor-pointer"
@@ -275,6 +281,7 @@ export function AppShell({
 
           {/* Page Content Container */}
           <main className="flex-1 p-4 md:p-8 max-w-[var(--container-max)] w-full mx-auto">
+            <OfflineSyncBanner />
             {children}
           </main>
 

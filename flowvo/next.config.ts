@@ -83,6 +83,15 @@ const nextConfig: NextConfig = {
         ],
       },
       {
+        source: "/(icons/.*|favicon.ico|settlevo-icon.svg|settlevo-logo.svg)",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "public, max-age=0, must-revalidate",
+          },
+        ],
+      },
+      {
         source: "/sw.js",
         headers: [
           {

@@ -1,8 +1,14 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
 import fs from "fs";
 import path from "path";
 import { isPwaInstalled, triggerNativeInstall } from "@/lib/pwa";
 import { isPublicPath } from "@/lib/public-paths";
+import {
+  enqueueOfflineAction,
+  getOfflineQueue,
+  flushOfflineQueue,
+  clearOfflineQueue,
+} from "@/lib/offline-queue";
 
 describe("Progressive Web App (PWA) Architecture & Assets", () => {
   const publicDir = path.resolve(__dirname, "../../public");
@@ -61,14 +67,19 @@ describe("Progressive Web App (PWA) Architecture & Assets", () => {
     expect(swContent).toContain("/offline.html");
     expect(swContent).toContain("request.method !== 'GET'");
     expect(swContent).toContain("/api/");
+    expect(swContent).toContain("url.pathname === '/manifest.json'");
+    expect(swContent).toContain("SETTLEVO_CLEAR_PRIVATE_CACHE");
+    expect(swContent).toContain("isWorkspacePagePath");
   });
 
-  it("verifies offline.html exists with retry action", () => {
+  it("verifies offline.html exists with branded icon, quick links, and retry action", () => {
     const offlinePath = path.join(publicDir, "offline.html");
     expect(fs.existsSync(offlinePath)).toBe(true);
 
     const html = fs.readFileSync(offlinePath, "utf-8");
     expect(html).toContain("Settlevo");
+    expect(html).toContain("/settlevo-icon.svg");
+    expect(html).toContain("settlevo_offline_queue");
     expect(html).toContain("window.location.reload()");
   });
 
@@ -92,5 +103,55 @@ describe("Progressive Web App (PWA) Architecture & Assets", () => {
     expect(isPublicPath("/api/quotes")).toBe(false);
     expect(isPublicPath("/settings")).toBe(false);
     expect(isPublicPath("/settings/payments")).toBe(false);
+  });
+
+  describe("Offline Action Queue & Auto-Sync", () => {
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    });
+
+    it("enqueues actions offline, replays when online, and preserves items if auth expires", async () => {
+      const store = new Map<string, string>();
+      vi.stubGlobal("window", { dispatchEvent: vi.fn() });
+      vi.stubGlobal("localStorage", {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => store.set(k, v),
+        removeItem: (k: string) => store.delete(k),
+      });
+      vi.stubGlobal("navigator", { onLine: true });
+
+      enqueueOfflineAction({
+        endpoint: "/api/leads",
+        method: "POST",
+        body: { customerName: "Ada" },
+        label: "New request from Ada",
+      });
+      enqueueOfflineAction({
+        endpoint: "/api/jobs/job_1",
+        method: "PATCH",
+        body: { status: "COMPLETE" },
+        label: "Complete job",
+      });
+
+      expect(getOfflineQueue()).toHaveLength(2);
+
+      // First item succeeds, second encounters 401 -> stops and keeps second safely
+      const fetchMock = vi
+        .fn()
+        .mockResolvedValueOnce({ ok: true, status: 201 })
+        .mockResolvedValueOnce({ ok: false, status: 401 });
+      vi.stubGlobal("fetch", fetchMock);
+
+      const res = await flushOfflineQueue();
+      expect(res.synced).toBe(1);
+      expect(res.failed).toBe(1);
+      expect(res.remaining).toBe(1);
+      expect(getOfflineQueue()).toHaveLength(1);
+      expect(getOfflineQueue()[0].endpoint).toBe("/api/jobs/job_1");
+
+      clearOfflineQueue();
+      expect(getOfflineQueue()).toHaveLength(0);
+    });
   });
 });

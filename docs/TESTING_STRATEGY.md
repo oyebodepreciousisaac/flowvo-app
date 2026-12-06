@@ -1,8 +1,8 @@
 # Settlevo — Automated Testing Suite & QA Test Matrix
 
 > **Testing Framework:** Vitest v2.1.9  
-> **Latest Full Verification Run (`cd flowvo && npm test`):** **17 Test Files Passing | 124 of 124 Automated Tests Passing**  
-> **Execution Duration:** ~254.44s (sequential files against live Neon PostgreSQL for integration slices)
+> **Latest Full Verification Run (`cd flowvo && npm test`):** **17 Test Files Passing | 125 of 125 Automated Tests Passing**  
+> **Execution Duration:** ~189.15s (sequential files against live Neon PostgreSQL for integration slices)
 
 ---
 
@@ -24,7 +24,7 @@
 | `slice-d-security.test.ts` | Cryptography & Passwords | 9 | **PASS** | AES-256-GCM encryption/decryption, token entropy, password rules |
 | `phase2-workflows.test.ts` | Generalization & Workflows | 11 | **PASS** | Quote pricing & split math, category presets, manual leads, draft edits, `ON_ACCEPT`/`ON_COMPLETE`/`SPLIT` (80/20), direct invoice |
 | `slice3.test.ts` | Quotation State Machine | 8 | **PASS** | Quote creation, accept/decline transitions, follow-up cron query |
-| `pwa.test.ts` | Progressive Web App | 6 | **PASS** | Manifest validity, icon assets, service worker, offline fallback, WebAPK public paths |
+| `pwa.test.ts` | Progressive Web App & Offline Queue | 7 | **PASS** | Manifest validity, icon assets, service worker (`v6`), branded `offline.html`, WebAPK public paths, offline action queue & sync |
 | `slice7.test.ts` | Operational Hardening | 6 | **PASS** | `/api/health`, password change flow, dashboard action priority ordering |
 | `slice1.test.ts` | Auth & Onboarding | 5 | **PASS** | Slug generation, password hashing, email simulation in test env |
 | `slice6.test.ts` | Reputation & Reviews | 5 | **PASS** | Google review triggers, unsubscribe guards, review reminder cron |
@@ -35,7 +35,7 @@
 | `reports.test.ts` | Business Reports | 5 | **PASS** | Weekly, monthly, quarterly, yearly & custom date reports, repeat buyers, top customers & services |
 | `platform-admin.test.ts` | Platform Owner Auth & Allowlist | 9 | **PASS** | Fail-closed email allowlist, base64/raw bcrypt verification, HMAC session tokens, `/admin` routes |
 | `live-status.test.ts` | Live Sync API | 1 | **PASS** | Workspace badge counts & fingerprint computation |
-| **TOTAL** | **17 Test Files** | **124** | **PASS** | **124 / 124 Passed (0 skipped, 0 failed)** |
+| **TOTAL** | **17 Test Files** | **125** | **PASS** | **125 / 125 Passed (0 skipped, 0 failed)** |
 
 ---
 
@@ -43,7 +43,7 @@
 
 ```bash
 cd flowvo
-npm test          # Full Vitest suite (17 files, 124 tests)
+npm test          # Full Vitest suite (17 files, 125 tests)
 npm run build     # Next.js TypeScript + production bundle verification
 npm run lint      # ESLint static checks
 ```

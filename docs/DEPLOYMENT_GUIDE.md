@@ -52,7 +52,10 @@ Ensure active accounts / credentials for:
 | `RESEND_WEBHOOK_SECRET` | Optional | Secret for `/api/webhooks/resend` verification | Configured in Resend webhook dashboard |
 | `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | Optional | Cloudflare Turnstile site key for enquiry anti-bot | `0x...` |
 | `TURNSTILE_SECRET_KEY` | Optional | Cloudflare Turnstile server verification secret | `0x...` |
-| `PLATFORM_ADMIN_EMAILS` | Optional | Comma-separated owner emails allowed to access `/admin` | Fail-closed when empty/unset |
+| `PLATFORM_ADMIN_EMAILS` | Optional | Comma-separated owner emails allowed to access `/admin` via workspace login | Fail-closed when empty/unset |
+| `PLATFORM_ADMIN_USERNAME` | **Yes (for `/admin/login`)** | Standalone Platform Owner Console username | Case-insensitive match |
+| `PLATFORM_ADMIN_PASSWORD_HASH` | **Yes (for `/admin/login`)** | Base64-encoded (or raw) bcrypt hash for standalone admin sign-in | `node -e "const b=require('bcryptjs'); b.hash('CHANGE_ME',12).then(h=>console.log(Buffer.from(h).toString('base64')))"` |
+| `PLATFORM_ADMIN_SESSION_SECRET` | Recommended | 64-char hex HMAC secret signing `settlevo_admin_session` cookie | `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"` |
 | `NEXT_PUBLIC_VAPID_PUBLIC_KEY` | Optional | Public Web Push VAPID key for phone/desktop alerts | `npx web-push generate-vapid-keys` |
 | `VAPID_PRIVATE_KEY` | Optional | Private Web Push VAPID key (never expose client-side) | `npx web-push generate-vapid-keys` |
 | `VAPID_SUBJECT` | Optional | Contact mailto URI for Web Push VAPID headers | `mailto:support@settlevo.app` |
@@ -64,7 +67,7 @@ Ensure active accounts / credentials for:
 
 - **Neon Cloud Console:** Open [console.neon.tech](https://console.neon.tech), choose your Settlevo project, and use **Tables** or **SQL Editor** to inspect live rows.
 - **Local Prisma Studio:** Run `cd flowvo && npx prisma studio` to browse records visually at `http://localhost:5555`.
-- **In-App Owner Console (`/admin`):** Set `PLATFORM_ADMIN_EMAILS="your-owner@email.com"` in `.env` (local) and Vercel Project Environment Variables (production) so the owner account sees **Platform Admin** (`/admin`) with cross-business revenue, user counts, and system events. Other tenant accounts remain strictly isolated and are redirected to `/dashboard`.
+- **In-App Owner Console (`/admin` & `/admin/login`):** Set `PLATFORM_ADMIN_USERNAME`, `PLATFORM_ADMIN_PASSWORD_HASH` (base64-encoded bcrypt hash recommended so `$` is never expanded), and `PLATFORM_ADMIN_SESSION_SECRET` (plus optional `PLATFORM_ADMIN_EMAILS`) in `flowvo/.env.local` (local) and **Vercel → Project Settings → Environment Variables** (production, followed by a redeploy). Other tenant accounts remain strictly isolated and are redirected away from `/admin`.
 
 ---
 

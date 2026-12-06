@@ -2,7 +2,8 @@
 
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
-import { X, Plus, AlertCircle, Loader2 } from "lucide-react";
+import { X, Plus, AlertCircle, Loader2, CheckCircle2 } from "lucide-react";
+import { enqueueOfflineAction } from "@/lib/offline-queue";
 
 interface NewLeadModalProps {
   triggerLabel?: string;
@@ -25,6 +26,7 @@ export function NewLeadModal({
   const [source, setSource] = useState("WhatsApp / DM");
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [offlineSavedMsg, setOfflineSavedMsg] = useState<string | null>(null);
 
   function resetForm() {
     setCustomerName("");
@@ -41,18 +43,35 @@ export function NewLeadModal({
     setErrorMsg(null);
     setLoading(true);
 
+    const payload = {
+      customerName,
+      phone,
+      email,
+      serviceType,
+      description,
+      source,
+    };
+
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      enqueueOfflineAction({
+        endpoint: "/api/leads",
+        method: "POST",
+        body: payload,
+        label: `New request from ${customerName.trim() || "Customer"}`,
+      });
+      resetForm();
+      setOpen(false);
+      setOfflineSavedMsg("Saved offline — will sync automatically when signal returns.");
+      window.setTimeout(() => setOfflineSavedMsg(null), 4500);
+      setLoading(false);
+      return;
+    }
+
     try {
       const res = await fetch("/api/leads", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          customerName,
-          phone,
-          email,
-          serviceType,
-          description,
-          source,
-        }),
+        body: JSON.stringify(payload),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -75,7 +94,16 @@ export function NewLeadModal({
         router.refresh();
       }
     } catch {
-      setErrorMsg("Network error. Please check your connection.");
+      enqueueOfflineAction({
+        endpoint: "/api/leads",
+        method: "POST",
+        body: payload,
+        label: `New request from ${customerName.trim() || "Customer"}`,
+      });
+      resetForm();
+      setOpen(false);
+      setOfflineSavedMsg("Connection dropped — request saved offline to sync automatically.");
+      window.setTimeout(() => setOfflineSavedMsg(null), 4500);
     } finally {
       setLoading(false);
     }
@@ -87,6 +115,16 @@ export function NewLeadModal({
         <Plus className="w-4 h-4 shrink-0" />
         <span>{triggerLabel}</span>
       </button>
+
+      {offlineSavedMsg && (
+        <div
+          role="status"
+          className="fixed bottom-[76px] md:bottom-5 left-3 right-3 md:left-auto md:w-96 z-50 flex items-center gap-2 px-3.5 py-2.5 rounded-xl border border-amber-300/70 bg-amber-50 dark:bg-amber-950/80 text-amber-900 dark:text-amber-100 text-xs font-medium shadow-lg"
+        >
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span>{offlineSavedMsg}</span>
+        </div>
+      )}
 
       {open && (
         <div
