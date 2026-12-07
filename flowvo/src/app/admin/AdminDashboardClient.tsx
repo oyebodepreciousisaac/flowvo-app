@@ -16,8 +16,10 @@ import {
   Download,
   ExternalLink,
   FileText,
+  MessageSquarePlus,
   Receipt,
   Search,
+  Smartphone,
   TrendingUp,
   Users,
   Wallet,
@@ -31,7 +33,22 @@ import type { AdminDateRangeKey, AdminTrendPoint } from "@/lib/admin-telemetry";
 import { calculateMultiCurrencyTotals, formatAmount } from "@/lib/currency";
 import { AdminAnalyticsCharts } from "@/components/admin/AdminAnalyticsCharts";
 
-export type AdminTab = "businesses" | "users" | "operations";
+export type AdminTab = "businesses" | "users" | "operations" | "feedback";
+export interface AdminFeedbackItem {
+  id: string;
+  category: string;
+  title: string;
+  message: string;
+  triggerSource: string;
+  pagePath: string | null;
+  deviceInfo: string | null;
+  status: string;
+  createdAt: string;
+  businessName: string;
+  businessSlug: string;
+  userEmail: string;
+  userName: string | null;
+}
 export type SortMode = "NEWEST" | "HIGHEST_PAID" | "MOST_ACTIVITY" | "NAME_ASC";
 export type PaymentFilter =
   | "ALL"
@@ -116,6 +133,7 @@ interface AdminDashboardClientProps {
   businesses: AdminBusinessItem[];
   users: AdminUserRowItem[];
   activities: AdminActivityItem[];
+  feedbackItems: AdminFeedbackItem[];
   metrics: {
     totalBusinesses: number;
     totalUsers: number;
@@ -137,6 +155,16 @@ interface AdminDashboardClientProps {
       invoices: number;
       paidInvoices: number;
     };
+    activation: {
+      registered: number;
+      withRequest: number;
+      withQuote: number;
+      withJob: number;
+      withPaid: number;
+    };
+    acquisitionSources: Array<{ source: string; count: number }>;
+    totalFeedbackCount: number;
+    openFeedbackCount: number;
     categories: Array<{ category: string; count: number }>;
   };
   trend: AdminTrendPoint[];
@@ -206,6 +234,7 @@ export function AdminDashboardClient({
   businesses,
   users,
   activities,
+  feedbackItems,
   metrics,
   trend,
   filters,
@@ -219,6 +248,26 @@ export function AdminDashboardClient({
   const [customTo, setCustomTo] = useState(filters.to);
   const [showCustomDates, setShowCustomDates] = useState(filters.range === "custom");
   const [expandedBizId, setExpandedBizId] = useState<string | null>(null);
+  const [updatingFeedbackId, setUpdatingFeedbackId] = useState<string | null>(null);
+
+  async function handleUpdateFeedbackStatus(
+    id: string,
+    status: "OPEN" | "REVIEWED" | "RESOLVED"
+  ) {
+    setUpdatingFeedbackId(id);
+    try {
+      const res = await fetch(`/api/admin/feedback/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status }),
+      });
+      if (res.ok) {
+        router.refresh();
+      }
+    } finally {
+      setUpdatingFeedbackId(null);
+    }
+  }
 
   function navigateWithParams(
     updates: Partial<{
@@ -300,6 +349,20 @@ export function AdminDashboardClient({
         a.status,
         a.detail || a.entityType,
         formatDateTimeShort(a.occurredAt),
+      ]);
+    } else if (filters.tab === "feedback") {
+      headers = ["Status", "Category", "Title", "Message", "Business", "Reporter", "Trigger", "Page", "Device", "Created At"];
+      rows = feedbackItems.map((fb) => [
+        fb.status,
+        fb.category,
+        fb.title,
+        fb.message,
+        fb.businessName,
+        fb.userName || fb.userEmail,
+        fb.triggerSource,
+        fb.pagePath || "",
+        fb.deviceInfo || "",
+        formatDateTimeShort(fb.createdAt),
       ]);
     } else {
       headers = ["Business", "Owner", "Email", "Category", "Currency", "Gateway", "Requests", "Quotes", "Work", "Invoices", "Paid Amount", "Joined"];
@@ -541,6 +604,82 @@ export function AdminDashboardClient({
         }}
       />
 
+      {/* Business Activation & Acquisition Channels ($0 Built-in Growth Telemetry) */}
+      <section className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div className="bg-[var(--color-surface)] border border-[var(--color-border)] rounded-2xl p-4 sm:p-5 space-y-3 shadow-xs">
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-bold text-[var(--color-text)]">
+              Workspace Activation Funnel
+            </h3>
+            <span className="text-[11px] font-semibold text-[var(--color-text-muted)]">
+              Real businesses reaching each step
+            </span>
+          </div>
+          <div className="space-y-2">
+            {[
+              { label: "Registered", count: metrics.activation.registered },
+              { label: "Added >=1 Request", count: metrics.activation.withRequest },
+              { label: "Created >=1 Quote", count: metrics.activation.withQuote },
+              { label: "Tracked >=1 Work/Job", count: metrics.activation.withJob },
+              { label: "Recorded >=1 Paid Invoice", count: metrics.activation.withPaid },
+            ].map((step) => {
+              const pct =
+                metrics.activation.registered > 0
+                  ? Math.round((step.count / metrics.activation.registered) * 100)
+                  : 0;
+              return (
+                <div key={step.label} className="space-y-1">
+                  <div className="flex justify-between text-xs">
+                    <span className="font-medium text-[var(--color-text-secondary)]">
+                      {step.label}
+                    </span>
+                    <span className="font-mono font-bold text-[var(--color-text)]">
+                      {step.count} ({pct}%)
+                    </span>
+                  </div>
+                  <div className="h-2 rounded-full bg-[var(--color-surface-muted)] overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-[var(--color-primary)] transition-all"
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="bg-[var(--color-surface)] border border-[var(--color-border)] rounded-2xl p-4 sm:p-5 space-y-3 shadow-xs">
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-bold text-[var(--color-text)]">
+              Where Businesses Heard About Settlevo
+            </h3>
+            <span className="text-[11px] font-semibold text-[var(--color-text-muted)]">
+              Signup attribution
+            </span>
+          </div>
+          {metrics.acquisitionSources.length === 0 ? (
+            <p className="text-xs text-[var(--color-text-muted)] py-4">
+              No signup source data yet.
+            </p>
+          ) : (
+            <div className="flex flex-wrap gap-2">
+              {metrics.acquisitionSources.map((src) => (
+                <div
+                  key={src.source}
+                  className="px-3 py-2 rounded-xl border border-[var(--color-border)] bg-[var(--color-bg)] flex items-center gap-2 text-xs"
+                >
+                  <span className="font-semibold text-[var(--color-text)]">{src.source}</span>
+                  <span className="px-2 py-0.5 rounded-full bg-[var(--color-primary-subtle)] text-[var(--color-primary)] font-mono font-bold text-[11px]">
+                    {src.count}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </section>
+
       {/* Search, Filter & Directory Tabs */}
       <section className="bg-[var(--color-surface)] border border-[var(--color-border)] rounded-2xl p-4 sm:p-5 space-y-4 shadow-xs">
         <form onSubmit={handleSearchSubmit} className="grid grid-cols-1 md:grid-cols-12 gap-2.5">
@@ -666,6 +805,22 @@ export function AdminDashboardClient({
             >
               <Activity className="w-3.5 h-3.5" />
               <span>Operations</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => navigateWithParams({ tab: "feedback", page: 1 })}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                filters.tab === "feedback"
+                  ? "bg-[var(--color-primary)] text-white"
+                  : "bg-[var(--color-surface-muted)] text-[var(--color-text-secondary)] hover:text-[var(--color-text)]"
+              }`}
+            >
+              <MessageSquarePlus className="w-3.5 h-3.5" />
+              <span>
+                Feedback ({metrics.totalFeedbackCount}
+                {metrics.openFeedbackCount > 0 ? ` · ${metrics.openFeedbackCount} open` : ""})
+              </span>
             </button>
           </div>
 
@@ -991,6 +1146,88 @@ export function AdminDashboardClient({
                   <span className="text-[11px] text-[var(--color-text-muted)] shrink-0 whitespace-nowrap">
                     {formatDateTimeShort(item.occurredAt)}
                   </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
+      {/* TAB 4: FEEDBACK & BUG REPORTS */}
+      {filters.tab === "feedback" && (
+        <div className="bg-[var(--color-surface)] border border-[var(--color-border)] rounded-2xl overflow-hidden shadow-xs">
+          {feedbackItems.length === 0 ? (
+            <div className="p-8 text-center text-sm text-[var(--color-text-muted)]">
+              No feedback or bug reports submitted yet.
+            </div>
+          ) : (
+            <ul className="divide-y divide-[var(--color-border)]">
+              {feedbackItems.map((fb) => (
+                <li
+                  key={fb.id}
+                  className="p-4 sm:px-5 sm:py-4 space-y-2.5 hover:bg-[var(--color-surface-muted)]/30"
+                >
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                          fb.category === "BUG"
+                            ? "bg-red-100 text-red-700 dark:bg-red-950/50 dark:text-red-300"
+                            : fb.category === "TESTIMONIAL"
+                            ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300"
+                            : "bg-blue-100 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300"
+                        }`}
+                      >
+                        {fb.category}
+                      </span>
+                      {fb.triggerSource === "SHAKE" && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300 text-[10px] font-bold">
+                          <Smartphone className="w-3 h-3" />
+                          SHAKE
+                        </span>
+                      )}
+                      <span className="text-sm font-bold text-[var(--color-text)]">
+                        {fb.title}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {(["OPEN", "REVIEWED", "RESOLVED"] as const).map((st) => (
+                        <button
+                          key={st}
+                          type="button"
+                          disabled={updatingFeedbackId === fb.id}
+                          onClick={() => void handleUpdateFeedbackStatus(fb.id, st)}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
+                            fb.status === st
+                              ? st === "RESOLVED"
+                                ? "bg-emerald-600 border-emerald-600 text-white"
+                                : st === "REVIEWED"
+                                ? "bg-blue-600 border-blue-600 text-white"
+                                : "bg-amber-500 border-amber-500 text-white"
+                              : "bg-[var(--color-bg)] border-[var(--color-border)] text-[var(--color-text-secondary)] hover:text-[var(--color-text)]"
+                          }`}
+                        >
+                          {st}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <p className="text-xs sm:text-sm text-[var(--color-text-secondary)] whitespace-pre-wrap">
+                    {fb.message}
+                  </p>
+
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[var(--color-text-muted)]">
+                    <span>
+                      From: <strong className="text-[var(--color-text)]">{fb.businessName}</strong> ({fb.userEmail})
+                    </span>
+                    {fb.pagePath && (
+                      <span className="font-mono">Page: {fb.pagePath}</span>
+                    )}
+                    {fb.deviceInfo && <span>{fb.deviceInfo}</span>}
+                    <span>{formatDateTimeShort(fb.createdAt)}</span>
+                  </div>
                 </li>
               ))}
             </ul>

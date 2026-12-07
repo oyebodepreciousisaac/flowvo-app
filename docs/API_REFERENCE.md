@@ -18,11 +18,13 @@
     "businessName": "Yarn & Craft Studio",
     "businessCategory": "CUSTOM_ORDERS",
     "email": "owner@studio.com",
+    "phone": "+2348030000000",
+    "acquisitionSource": "Instagram",
     "password": "StrongPassword123!",
     "confirmPassword": "StrongPassword123!"
   }
   ```
-- **Behavior:** Hashes password (`bcrypt` 12 rounds), creates `Business` with starter category defaults (`workLabel`, `defaultBillingMode`, `servicePresets`) and `User`, and sets `httpOnly` cookie `settlevo_session`.
+- **Behavior:** Hashes password (`bcrypt` 12 rounds), creates `Business` with starter category defaults (`workLabel`, `defaultBillingMode`, `servicePresets`), optional `acquisitionSource`, and `User`, sets `httpOnly` cookie `settlevo_session`, and dispatches the non-blocking Day 0 welcome email.
 
 ### 1.2 Login / Logout / Password Reset / Change Password
 - `POST /api/auth/login` — Email/password login (`settlevo_session` cookie).
@@ -97,6 +99,8 @@ All routes below enforce active `getCurrentSession()`, strict `businessId` tenan
 - `PATCH /api/notifications/[id]` / `DELETE /api/notifications/[id]` — Mark single notification read or permanently dismiss it (`notificationDismissed: true`).
 - `POST /api/notifications/remind` — Send an immediate invoice payment reminder or quote follow-up via email or prepare WhatsApp link.
 - `GET /api/notifications/push` / `POST /api/notifications/push` / `DELETE /api/notifications/push` — Inspect Web Push VAPID readiness and register/remove browser/device push subscriptions.
+- `GET /api/feedback` / `POST /api/feedback` — Fetch tenant-scoped feedback reports or submit an in-app bug report / feature request / UX note / testimonial (`BUTTON` or mobile `SHAKE` trigger; rate-limited 10/hr; Same-Origin CSRF protected).
+- `PATCH /api/admin/feedback/[id]` — Platform-admin-only, Same-Origin protected endpoint updating a `Feedback` record's status (`OPEN` | `REVIEWED` | `RESOLVED`).
 
 ---
 
@@ -108,3 +112,4 @@ All routes below enforce active `getCurrentSession()`, strict `businessId` tenan
 - `GET /api/cron/quote-followup` — Bearer `CRON_SECRET` protected stalled-quote reminder cron.
 - `GET /api/cron/invoice-overdue` — Bearer `CRON_SECRET` protected past-due invoice transition cron.
 - `GET /api/cron/review-reminder` — Bearer `CRON_SECRET` protected post-payment review reminder cron (`GET /api/health` for uptime checks).
+- `GET / POST /api/cron/onboarding-nudge` — Bearer `CRON_SECRET` protected daily behaviour-based onboarding nudge cron (`0 10 * * *`), skipping stages the business already completed.

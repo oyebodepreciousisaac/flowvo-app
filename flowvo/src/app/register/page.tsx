@@ -88,6 +88,7 @@ export default function RegisterPage() {
   const [businessName, setBusinessName] = useState("");
   const [businessCategory, setBusinessCategory] = useState<BusinessCategory>("GENERAL");
   const [starterPack, setStarterPack] = useState<StarterPackKey | "">("");
+  const [acquisitionSource, setAcquisitionSource] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
@@ -131,6 +132,7 @@ export default function RegisterPage() {
           businessName,
           businessCategory,
           starterPack: starterPack || null,
+          acquisitionSource: acquisitionSource || null,
           email,
           phone: phone.trim(),
           password,
@@ -323,6 +325,33 @@ export default function RegisterPage() {
               error={errors.confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
             />
+
+            <div className="space-y-1">
+              <label
+                htmlFor="acquisitionSource"
+                className="block text-xs font-semibold text-[var(--color-text-secondary)]"
+              >
+                How did you hear about Settlevo? (optional)
+              </label>
+              <select
+                id="acquisitionSource"
+                name="acquisitionSource"
+                value={acquisitionSource}
+                onChange={(e) => setAcquisitionSource(e.target.value)}
+                className="w-full h-11 px-3 text-sm rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text)] focus:outline-none focus:ring-2 focus:ring-[var(--color-border-focus)]/30"
+              >
+                <option value="">Select an option...</option>
+                <option value="Instagram">Instagram</option>
+                <option value="WhatsApp">WhatsApp</option>
+                <option value="LinkedIn">LinkedIn</option>
+                <option value="TikTok">TikTok</option>
+                <option value="Facebook">Facebook</option>
+                <option value="Google Search">Google Search</option>
+                <option value="Referral">Friend / Referral</option>
+                <option value="Direct Outreach">Direct Message / Outreach</option>
+                <option value="Other">Other</option>
+              </select>
+            </div>
 
             {serverError && (
               <div className="rounded-[var(--radius-md)] bg-[var(--color-error-bg)] border border-[var(--color-error)] border-opacity-30 px-3 py-2.5">

@@ -40,6 +40,9 @@ model Business {
   defaultBillingMode      String          @default("ON_COMPLETE") // "ON_ACCEPT" | "ON_COMPLETE" | "SPLIT"
   defaultDepositPercent   Int?            // Optional 1-99% upfront deposit when defaultBillingMode === "SPLIT"
   servicePresets          String?         // JSON array of reusable { id, label, description, unitPricePence }
+  acquisitionSource       String?         // "Instagram", "WhatsApp", "LinkedIn", "TikTok", "Facebook", "Google Search", "Referral", "Direct Outreach", "Other"
+  onboardingStepSent      Int             @default(0) // 0=welcome only, 1=first-request nudge, 2=first-quote nudge, 3=check-in complete
+  lastOnboardingEmailAt   DateTime?
   createdAt               DateTime        @default(now())
   updatedAt               DateTime        @updatedAt
   users                   User[]
@@ -49,6 +52,7 @@ model Business {
   invoices                Invoice[]
   reviewRequests          ReviewRequest[]
   activityLogs            ActivityLog[]
+  feedbackItems           Feedback[]
 
   @@index([createdAt])
   @@index([businessCategory, createdAt])
@@ -61,8 +65,9 @@ model User {
   name         String?
   businessId   String
   business     Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
-  sessions     Session[]
-  createdAt    DateTime  @default(now())
+  sessions      Session[]
+  feedbackItems Feedback[]
+  createdAt     DateTime   @default(now())
   updatedAt    DateTime  @updatedAt
 
   @@index([businessId, createdAt])
@@ -270,4 +275,25 @@ model ActivityLog {
   @@index([businessId, notificationDismissed, occurredAt])
   @@index([occurredAt])
   @@index([status, occurredAt])
+}
+
+model Feedback {
+  id            String   @id @default(cuid())
+  businessId    String
+  business      Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  userId        String
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category      String   // "BUG" | "FEATURE" | "UX" | "GENERAL" | "TESTIMONIAL"
+  title         String
+  message       String
+  triggerSource String   @default("BUTTON") // "BUTTON" | "SHAKE"
+  pagePath      String?
+  deviceInfo    String?
+  status        String   @default("OPEN") // "OPEN" | "REVIEWED" | "RESOLVED"
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([businessId, createdAt])
+  @@index([status, createdAt])
+  @@index([category, createdAt])
 }

@@ -3,13 +3,27 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { hashPassword, createSession, generateSlug } from "@/lib/auth";
 import { strongPasswordSchema } from "@/lib/password";
-import { rateLimit, getClientIp, isSameOrigin } from "@/lib/security";
+import { rateLimit, getClientIp, isSameOrigin, getCanonicalOrigin } from "@/lib/security";
 import { getCategoryConfig, getStarterPackConfig } from "@/lib/business-presets";
 import { businessPhoneSchema } from "@/lib/phone";
+import { sendEmail } from "@/lib/email";
+import { buildWelcomeEmail } from "@/lib/email-templates/onboarding-nudge";
 
 // 3 registrations per IP per hour — prevents mass account creation
 const REGISTER_LIMIT = 3;
 const REGISTER_WINDOW_MS = 60 * 60 * 1000;
+
+const ACQUISITION_SOURCES = [
+  "Instagram",
+  "Facebook",
+  "LinkedIn",
+  "TikTok",
+  "WhatsApp",
+  "Google Search",
+  "Referral",
+  "Direct Outreach",
+  "Other",
+] as const;
 
 const registerSchema = z
   .object({
@@ -18,6 +32,7 @@ const registerSchema = z
     phone: businessPhoneSchema,
     businessCategory: z.enum(["GENERAL", "CUSTOM_ORDERS", "FREELANCE", "TRADES"]).optional().default("GENERAL"),
     starterPack: z.string().max(40).optional().nullable(),
+    acquisitionSource: z.enum(ACQUISITION_SOURCES).optional().nullable(),
     password: strongPasswordSchema,
     confirmPassword: z.string(),
   })
@@ -51,7 +66,15 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const { businessName, email, phone, password, businessCategory, starterPack } = parsed.data;
+    const {
+      businessName,
+      email,
+      phone,
+      password,
+      businessCategory,
+      starterPack,
+      acquisitionSource,
+    } = parsed.data;
     const normalizedPhone = phone.trim();
     const packConfig = getStarterPackConfig(starterPack);
     const categoryConfig = getCategoryConfig(packConfig?.category || businessCategory);
@@ -73,7 +96,7 @@ export async function POST(request: NextRequest) {
     const passwordHash = await hashPassword(password);
     const slug = generateSlug(businessName);
 
-    const { user } = await prisma.$transaction(async (tx) => {
+    const { business, user } = await prisma.$transaction(async (tx) => {
       const business = await tx.business.create({
         data: {
           name: businessName,
@@ -89,6 +112,7 @@ export async function POST(request: NextRequest) {
           workLabel: initialWorkLabel,
           defaultBillingMode: initialBillingMode,
           servicePresets: JSON.stringify(initialPresets),
+          acquisitionSource: acquisitionSource || null,
         },
       });
 
@@ -105,6 +129,21 @@ export async function POST(request: NextRequest) {
     });
 
     await createSession(user.id);
+
+    // Day 0 Welcome email (non-blocking, best-effort)
+    const origin = getCanonicalOrigin(request.nextUrl.origin);
+    const welcome = buildWelcomeEmail({
+      businessName: business.name,
+      origin,
+      enquiryUrl: `${origin}/enquiry/${business.slug}`,
+    });
+    void sendEmail({
+      to: business.email,
+      fromName: "Settlevo",
+      subject: welcome.subject,
+      html: welcome.html,
+      text: welcome.text,
+    });
 
     return NextResponse.json({ ok: true, userId: user.id }, { status: 201 });
   } catch (err) {

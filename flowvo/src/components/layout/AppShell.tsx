@@ -24,6 +24,10 @@ import { MobileInstallPrompt } from "@/components/pwa/MobileInstallPrompt";
 import { OfflineSyncBanner } from "@/components/pwa/OfflineSyncBanner";
 import { FirstTimeTutorialModal } from "@/components/onboarding/FirstTimeTutorialModal";
 import {
+  FeedbackReporter,
+  FeedbackTriggerButton,
+} from "@/components/feedback/FeedbackReporter";
+import {
   hasNativeInstallPrompt,
   isIosSafariDevice,
   isPwaInstalled,
@@ -173,6 +177,7 @@ export function AppShell({
 
             {/* User profile & logout */}
             <div className="border-t border-[var(--color-border)] pt-3 flex flex-col gap-2">
+              <FeedbackTriggerButton variant="sidebar" />
               <div className="px-2 py-1">
                 <p className="text-xs font-semibold text-[var(--color-text)] truncate">
                   {user?.email || "Owner"}
@@ -225,6 +230,7 @@ export function AppShell({
                 </button>
               )}
               <NotificationBell />
+              <FeedbackTriggerButton />
               <Link
                 href="/reports"
                 className={`p-2 rounded-full transition-colors cursor-pointer ${
@@ -280,6 +286,7 @@ export function AppShell({
             </div>
             <div className="flex items-center gap-3">
               <NotificationBell />
+              <FeedbackTriggerButton />
               <ThemeToggle />
               <LiveStatusBadge />
             </div>
@@ -341,12 +348,13 @@ export function AppShell({
           </nav>
         </div>
 
-        {/* Mobile App Install Prompt & First-Time Guided Tour */}
+        {/* Mobile App Install Prompt, First-Time Guided Tour & Shake-to-Report Modal */}
         <MobileInstallPrompt />
         <FirstTimeTutorialModal
           businessId={user?.business?.id}
           isFirstTimeUser={isFirstTimeUser}
         />
+        <FeedbackReporter />
       </div>
     </LiveSyncProvider>
   );

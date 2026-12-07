@@ -24,6 +24,7 @@ import {
   AdminDashboardClient,
   type AdminActivityItem,
   type AdminBusinessItem,
+  type AdminFeedbackItem,
   type AdminTab,
   type AdminUserRowItem,
   type OperationFilter,
@@ -54,7 +55,7 @@ interface SearchParamsShape {
 }
 
 function normalizeTab(raw?: string): AdminTab {
-  if (raw === "users" || raw === "operations") return raw;
+  if (raw === "users" || raw === "operations" || raw === "feedback") return raw;
   return "businesses";
 }
 
@@ -430,6 +431,38 @@ export default async function PlatformAdminPage({
     categoryGroups.map((g) => [g.businessCategory, g._count._all])
   );
 
+  // Business-level activation funnel & acquisition channel counts ($0 DB analytics)
+  const [
+    bizWithRequestCount,
+    bizWithQuoteCount,
+    bizWithJobCount,
+    bizWithPaidCount,
+    acquisitionGroups,
+    totalFeedbackCount,
+    openFeedbackCount,
+  ] = await Promise.all([
+    prisma.business.count({ where: { ...effectiveBusinessWhere, leads: { some: {} } } }),
+    prisma.business.count({ where: { ...effectiveBusinessWhere, quotes: { some: {} } } }),
+    prisma.business.count({ where: { ...effectiveBusinessWhere, jobs: { some: {} } } }),
+    prisma.business.count({
+      where: { ...effectiveBusinessWhere, invoices: { some: { status: "PAID" } } },
+    }),
+    prisma.business.groupBy({
+      by: ["acquisitionSource"],
+      where: effectiveBusinessWhere,
+      _count: { _all: true },
+    }),
+    prisma.feedback.count({ where: { business: baseRealWhere } }),
+    prisma.feedback.count({ where: { business: baseRealWhere, status: "OPEN" } }),
+  ]);
+
+  const acquisitionSources = acquisitionGroups
+    .map((g) => ({
+      source: g.acquisitionSource || "Unspecified",
+      count: g._count._all,
+    }))
+    .sort((a, b) => b.count - a.count);
+
   // Invoice totals & currency mix aggregated inside PostgreSQL (~4-16 rows total)
   const invoiceTotalsRaw = await prisma.invoice.groupBy({
     by: ["status", "currency"],
@@ -501,6 +534,7 @@ export default async function PlatformAdminPage({
   let paginatedBusinesses: AdminBusinessItem[] = [];
   let paginatedUsers: AdminUserRowItem[] = [];
   let paginatedActivities: AdminActivityItem[] = [];
+  let paginatedFeedback: AdminFeedbackItem[] = [];
 
   let totalTabItems = totalBusinesses;
   let pageSize: number = ADMIN_PAGE_SIZES.businesses;
@@ -540,12 +574,29 @@ export default async function PlatformAdminPage({
       : {}),
   };
 
+  const feedbackTabWhere = {
+    business: baseRealWhere,
+    ...(createdRangeFilter ? { createdAt: createdRangeFilter } : {}),
+    ...(searchQuery
+      ? {
+          OR: [
+            { title: { contains: searchQuery, mode: "insensitive" as const } },
+            { message: { contains: searchQuery, mode: "insensitive" as const } },
+            { business: { name: { contains: searchQuery, mode: "insensitive" as const } } },
+          ],
+        }
+      : {}),
+  };
+
   if (activeTab === "users") {
     pageSize = ADMIN_PAGE_SIZES.users;
     totalTabItems = await prisma.user.count({ where: userTabWhere });
   } else if (activeTab === "operations") {
     pageSize = ADMIN_PAGE_SIZES.operations;
     totalTabItems = await prisma.activityLog.count({ where: activityTabWhere });
+  } else if (activeTab === "feedback") {
+    pageSize = ADMIN_PAGE_SIZES.feedback;
+    totalTabItems = await prisma.feedback.count({ where: feedbackTabWhere });
   }
 
   const pagination = clampPage(sp.page, totalTabItems, pageSize);
@@ -855,6 +906,42 @@ export default async function PlatformAdminPage({
       detail: act.detail,
       occurredAt: act.occurredAt.toISOString(),
     }));
+  } else if (activeTab === "feedback" && totalTabItems > 0) {
+    const feedbackRows = await prisma.feedback.findMany({
+      where: feedbackTabWhere,
+      orderBy: { createdAt: "desc" },
+      skip: pagination.skip,
+      take: pagination.take,
+      select: {
+        id: true,
+        category: true,
+        title: true,
+        message: true,
+        triggerSource: true,
+        pagePath: true,
+        deviceInfo: true,
+        status: true,
+        createdAt: true,
+        business: { select: { name: true, slug: true } },
+        user: { select: { name: true, email: true } },
+      },
+    });
+
+    paginatedFeedback = feedbackRows.map((fb) => ({
+      id: fb.id,
+      category: fb.category,
+      title: fb.title,
+      message: fb.message,
+      triggerSource: fb.triggerSource,
+      pagePath: fb.pagePath,
+      deviceInfo: fb.deviceInfo,
+      status: fb.status,
+      createdAt: fb.createdAt.toISOString(),
+      businessName: fb.business.name,
+      businessSlug: fb.business.slug,
+      userEmail: fb.user.email,
+      userName: fb.user.name,
+    }));
   }
 
   const categorySummary = (["CUSTOM_ORDERS", "FREELANCE", "TRADES", "GENERAL"] as const).map(
@@ -916,6 +1003,7 @@ export default async function PlatformAdminPage({
           businesses={paginatedBusinesses}
           users={paginatedUsers}
           activities={paginatedActivities}
+          feedbackItems={paginatedFeedback}
           metrics={{
             totalBusinesses,
             totalUsers: totalUsersAcrossScope,
@@ -940,6 +1028,16 @@ export default async function PlatformAdminPage({
               invoices: totalInvoicesInWindow,
               paidInvoices: platformPaidCount,
             },
+            activation: {
+              registered: totalBusinesses,
+              withRequest: bizWithRequestCount,
+              withQuote: bizWithQuoteCount,
+              withJob: bizWithJobCount,
+              withPaid: bizWithPaidCount,
+            },
+            acquisitionSources,
+            totalFeedbackCount,
+            openFeedbackCount,
             categories: categorySummary,
           }}
           trend={trendSeries}

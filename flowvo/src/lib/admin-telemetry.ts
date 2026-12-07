@@ -26,6 +26,7 @@ export const ADMIN_PAGE_SIZES = {
   businesses: 15,
   users: 20,
   operations: 25,
+  feedback: 25,
 } as const;
 
 export const AUTOMATED_TEST_EMAIL_DOMAINS = [

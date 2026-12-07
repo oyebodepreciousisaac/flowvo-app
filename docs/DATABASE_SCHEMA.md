@@ -73,6 +73,9 @@ Top-level multi-tenant workspace for a custom-order maker, freelancer, tradesper
 | `defaultBillingMode` | String | `@default("ON_COMPLETE")` | `"ON_ACCEPT"` \| `"ON_COMPLETE"` \| `"SPLIT"` |
 | `defaultDepositPercent` | Int? | | Optional default upfront deposit % (`1`–`99`) when `"SPLIT"` is selected |
 | `servicePresets` | String? | | JSON array of reusable `{ id, label, description, unitPricePence }` presets |
+| `acquisitionSource` | String? | | Optional signup attribution channel (`"Instagram"`, `"LinkedIn"`, `"Referral"`, etc.) |
+| `onboardingStepSent` | Int | `@default(0)` | Highest behaviour-based onboarding nudge stage sent (`0`..`3`) |
+| `lastOnboardingEmailAt` | DateTime? | | Timestamp of last onboarding email sent (enforces 20h cooldown) |
 | `createdAt` / `updatedAt` | DateTime | `@default(now())` / `@updatedAt` | Timestamps |
 
 ### 2.2 `User`, `Session`, `PasswordResetToken`
@@ -100,9 +103,10 @@ Invoices auto-created on acceptance (`ON_ACCEPT` -> `FULL`, `SPLIT` -> `DEPOSIT`
 
 - Fields: `id`, `jobId?`, `quoteId?`, `leadId?`, `businessId`, `customerName`, `customerEmail`, `invoiceNumber` (`INV-001` etc.), `invoiceToken?` (`@unique`, 256-bit capability token for customer view/print portals), `lineItems` (JSON stringified), `subtotal`, `discountPence`, `taxRateBps`, `taxPence`, `deliveryFeePence`, `total`, `currency`, `paymentPhase` (`@default("FULL")`: `"FULL"` \| `"DEPOSIT"` \| `"BALANCE"`), `notes?`, `paymentLinkUrl?`, `paymentReference?` (`@unique`), `gatewayPaymentId?`, `status` (`DRAFT` | `SENT` | `PAID` | `OVERDUE`), `sentAt?`, `paidAt?`, `dueDate`, `emailDeliveryStatus` (`PENDING` | `DELIVERED` | `BOUNCED`).
 
-### 2.7 `ReviewRequest` & `ActivityLog`
+### 2.7 `ReviewRequest`, `ActivityLog` & `Feedback`
 - `ReviewRequest`: `id`, `invoiceId`, `jobId?`, `businessId`, `customerName`, `customerEmail`, `status` (`PENDING` | `SENT` | `REMINDER_SENT`), `sentAt?`, `reminderSentAt?`, `unsubscribeToken` (`@unique`), `unsubscribedAt?`.
 - `ActivityLog`: `id`, `businessId`, `leadId?`, `jobId?`, `quoteId?`, `invoiceId?`, `entityType`, `entityId`, `eventType`, `status`, `detail?`, `notificationRead` (`@default(false)`), `notificationDismissed` (`@default(false)`), `occurredAt`.
+- `Feedback`: `id`, `businessId`, `userId`, `category` (`BUG` | `FEATURE` | `UX` | `GENERAL` | `TESTIMONIAL`), `title`, `message`, `triggerSource` (`@default("BUTTON")`: `"BUTTON"` | `"SHAKE"`), `pagePath?`, `deviceInfo?`, `status` (`@default("OPEN")`: `"OPEN"` | `"REVIEWED"` | `"RESOLVED"`), `createdAt`, `updatedAt`.
 
 ---
 
@@ -114,3 +118,4 @@ Invoices auto-created on acceptance (`ON_ACCEPT` -> `FULL`, `SPLIT` -> `DEPOSIT`
 - `Invoice`: `@@index([businessId, status, dueDate])` and `@@index([paymentReference])`
 - `ReviewRequest`: `@@index([businessId, status, sentAt])`
 - `ActivityLog`: `@@index([businessId, occurredAt])` and `@@index([businessId, notificationDismissed, occurredAt])`
+- `Feedback`: `@@index([businessId, createdAt])`, `@@index([status, createdAt])`, and `@@index([category, createdAt])`
