@@ -8,6 +8,7 @@ import { ActivityTimeline } from "@/components/ActivityTimeline";
 import { LineItem } from "@/lib/email-templates/quote-email";
 import { formatAmount, getCurrencySymbol } from "@/lib/currency";
 import { QuoteDetailActions } from "./QuoteDetailActions";
+import { getCanonicalOrigin } from "@/lib/security";
 import { ArrowLeft, Clock, Mail, Phone, Receipt, ExternalLink } from "lucide-react";
 
 interface PageProps {
@@ -153,8 +154,10 @@ export default async function QuoteDetailPage({ params }: PageProps) {
           customerEmail={quote.lead.email}
           customerPhone={quote.lead.phone}
           businessName={quote.business.name}
+          appOrigin={getCanonicalOrigin()}
           totalFormatted={totalFormatted}
           currentStatus={quote.status}
+          followUpSentAt={quote.followUpSentAt ? quote.followUpSentAt.toISOString() : null}
           invoiceId={invoice?.id}
           invoiceNumber={invoice?.invoiceNumber}
           invoiceStatus={invoice?.status}

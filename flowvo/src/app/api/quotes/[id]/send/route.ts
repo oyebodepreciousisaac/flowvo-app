@@ -3,6 +3,7 @@ import { getCurrentSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { sendEmail } from "@/lib/email";
 import { quoteEmailHtml, quoteEmailText, LineItem } from "@/lib/email-templates/quote-email";
+import { quoteFollowUpHtml, quoteFollowUpText } from "@/lib/email-templates/quote-followup";
 import { getCanonicalOrigin, isSameOrigin } from "@/lib/security";
 import { formatAmount } from "@/lib/currency";
 import { hasUsableEmail } from "@/lib/invoice-format";
@@ -44,15 +45,21 @@ export async function POST(
     );
   }
 
-  let channel = "email";
+  let channel: "email" | "whatsapp" = "email";
+  let kind: "initial" | "followup" = "initial";
   try {
     const body = await request.json();
     if (body?.channel === "whatsapp") {
       channel = "whatsapp";
     }
+    if (body?.kind === "followup") {
+      kind = "followup";
+    }
   } catch {
-    // No body or not JSON, default to email
+    // No body or not JSON, default to initial email
   }
+
+  const isFollowUp = kind === "followup" && quote.status === "SENT";
 
   if (channel !== "whatsapp" && !hasUsableEmail(quote.lead.email)) {
     return NextResponse.json(
@@ -78,10 +85,36 @@ export async function POST(
   let emailError: string | null = null;
 
   if (channel === "whatsapp") {
-    // WhatsApp only mode: skip email delivery
+    // WhatsApp only mode: skip email delivery (operator sends directly via pre-filled WhatsApp chat)
     emailSuccess = true;
+  } else if (isFollowUp) {
+    // Send follow-up email template
+    const emailRes = await sendEmail({
+      to: quote.lead.email,
+      replyTo: quote.business.email,
+      fromName: quote.business.name,
+      subject: `Following up on your quote from ${quote.business.name}`,
+      html: quoteFollowUpHtml({
+        customerName: quote.lead.customerName,
+        businessName: quote.business.name,
+        serviceType: quote.lead.serviceType,
+        totalPence: quote.total,
+        acceptUrl,
+        currency: quoteCurrency,
+      }),
+      text: quoteFollowUpText({
+        customerName: quote.lead.customerName,
+        businessName: quote.business.name,
+        serviceType: quote.lead.serviceType,
+        totalPence: quote.total,
+        acceptUrl,
+        currency: quoteCurrency,
+      }),
+    });
+    emailSuccess = emailRes.success;
+    emailError = emailRes.error || null;
   } else {
-    // Send email to customer
+    // Send initial quote email to customer
     const emailRes = await sendEmail({
       to: quote.lead.email,
       replyTo: quote.business.email,
@@ -127,6 +160,7 @@ export async function POST(
         data: {
           status: "SENT",
           sentAt: quote.sentAt || new Date(),
+          ...(isFollowUp ? { followUpSentAt: new Date() } : {}),
         },
       })
     : quote;
@@ -139,6 +173,28 @@ export async function POST(
     });
   }
 
+  const eventType =
+    channel === "whatsapp"
+      ? isFollowUp
+        ? "quote.followup_whatsapp"
+        : "quote.sent_whatsapp"
+      : emailSuccess
+      ? isFollowUp
+        ? "quote.followup_sent"
+        : "quote.sent"
+      : "quote.send_failed";
+
+  const detail =
+    channel === "whatsapp"
+      ? isFollowUp
+        ? `Follow-up shared via WhatsApp with ${quote.lead.customerName} (${quote.lead.phone || "No phone number"})`
+        : `Quote shared via WhatsApp with ${quote.lead.customerName} (${quote.lead.phone || "No phone number"})`
+      : emailSuccess
+      ? isFollowUp
+        ? `Follow-up reminder sent to ${quote.lead.email}`
+        : `Quote sent to ${quote.lead.email}`
+      : `Failed to send email: ${emailError}`;
+
   // Log activity
   await prisma.activityLog.create({
     data: {
@@ -147,16 +203,24 @@ export async function POST(
       quoteId: quote.id,
       entityType: "quote",
       entityId: quote.id,
-      eventType: channel === "whatsapp" ? "quote.sent_whatsapp" : emailSuccess ? "quote.sent" : "quote.send_failed",
+      eventType,
       status: emailSuccess ? "SUCCESS" : "FAILURE",
-      detail:
-        channel === "whatsapp"
-          ? `Quote shared via WhatsApp with ${quote.lead.customerName} (${quote.lead.phone || "No phone number"})`
-          : emailSuccess
-          ? `Quote sent to ${quote.lead.email}`
-          : `Failed to send email: ${emailError}`,
+      detail,
     },
   });
 
-  return NextResponse.json({ ok: true, quote: updated, channel });
+  if (channel !== "whatsapp" && !emailSuccess) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: emailError || "Failed to send email. Check your email configuration or send via WhatsApp / Copy Link.",
+        quote: updated,
+        channel,
+        kind,
+      },
+      { status: 502 }
+    );
+  }
+
+  return NextResponse.json({ ok: true, quote: updated, channel, kind });
 }

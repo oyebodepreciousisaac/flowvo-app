@@ -4,6 +4,7 @@ import React, { useState, useMemo } from "react";
 import Link from "next/link";
 import { StatusChip, type StatusType } from "@/components/ui/StatusChip";
 import { formatAmount, convertCurrency } from "@/lib/currency";
+import { buildQuoteFollowUpWhatsAppUrl } from "@/lib/whatsapp";
 import {
   Search,
   SlidersHorizontal,
@@ -17,6 +18,7 @@ import {
   FileEdit,
   XCircle,
   FolderOpen,
+  MessageCircle,
 } from "lucide-react";
 
 export interface QuoteItemData {
@@ -24,6 +26,7 @@ export interface QuoteItemData {
   quoteNumber: string;
   customerName: string;
   customerEmail: string;
+  customerPhone?: string | null;
   total: number;
   currency: string;
   status: string;
@@ -41,6 +44,8 @@ export interface QuoteItemData {
 interface QuotesViewProps {
   initialQuotes: QuoteItemData[];
   businessCurrency?: string;
+  businessName?: string;
+  appOrigin?: string;
 }
 
 const QUOTE_CATEGORIES = [
@@ -51,7 +56,12 @@ const QUOTE_CATEGORIES = [
   { key: "DECLINED", label: "Declined", icon: XCircle },
 ] as const;
 
-export function QuotesView({ initialQuotes, businessCurrency = "NGN" }: QuotesViewProps) {
+export function QuotesView({
+  initialQuotes,
+  businessCurrency = "NGN",
+  businessName = "Settlevo Business",
+  appOrigin = "",
+}: QuotesViewProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedStatus, setSelectedStatus] = useState<string>("ALL");
   const [isFilterModalOpen, setIsFilterModalOpen] = useState(false);
@@ -302,15 +312,40 @@ export function QuotesView({ initialQuotes, businessCurrency = "NGN" }: QuotesVi
                   )}
 
                   {isSent && (
-                    <Link
-                      href={`/q/${quote.quoteToken}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-[var(--color-surface-muted)] hover:bg-[var(--color-border)] text-[var(--color-text)] transition-colors border border-[var(--color-border)]"
-                    >
-                      <span>Customer view</span>
-                      <ExternalLink className="w-3.5 h-3.5" />
-                    </Link>
+                    <div className="flex items-center gap-1.5">
+                      {quote.customerPhone && (
+                        <a
+                          href={buildQuoteFollowUpWhatsAppUrl({
+                            customerPhone: quote.customerPhone,
+                            customerName: quote.customerName,
+                            businessName,
+                            quoteTotalFormatted: formatAmount(
+                              quote.total,
+                              quote.currency || businessCurrency
+                            ),
+                            quoteUrl: appOrigin
+                              ? `${appOrigin}/q/${quote.quoteToken}`
+                              : `/q/${quote.quoteToken}`,
+                          })}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title="Send WhatsApp quote follow-up"
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white transition-colors"
+                        >
+                          <MessageCircle className="w-3.5 h-3.5" />
+                          <span>Follow up</span>
+                        </a>
+                      )}
+                      <Link
+                        href={`/q/${quote.quoteToken}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-[var(--color-surface-muted)] hover:bg-[var(--color-border)] text-[var(--color-text)] transition-colors border border-[var(--color-border)]"
+                      >
+                        <span>Customer view</span>
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      </Link>
+                    </div>
                   )}
 
                   {isAccepted && (

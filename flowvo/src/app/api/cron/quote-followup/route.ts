@@ -70,6 +70,7 @@ async function handleCron(request: NextRequest) {
     if (claimed.count === 0) continue;
 
     const acceptUrl = `${origin}/q/${quote.quoteToken}`;
+    const quoteCurrency = (quote.currency || quote.business.currency || "NGN").toUpperCase();
 
     const emailRes = await sendEmail({
       to: quote.lead.email,
@@ -82,6 +83,7 @@ async function handleCron(request: NextRequest) {
         serviceType: quote.lead.serviceType,
         totalPence: quote.total,
         acceptUrl,
+        currency: quoteCurrency,
       }),
       text: quoteFollowUpText({
         customerName: quote.lead.customerName,
@@ -89,6 +91,7 @@ async function handleCron(request: NextRequest) {
         serviceType: quote.lead.serviceType,
         totalPence: quote.total,
         acceptUrl,
+        currency: quoteCurrency,
       }),
     });
 

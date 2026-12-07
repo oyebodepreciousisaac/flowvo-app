@@ -16,8 +16,12 @@ import {
   MoreHorizontal,
   Pencil,
   Receipt,
+  Mail,
 } from "lucide-react";
-import { buildQuoteWhatsAppUrl } from "@/lib/whatsapp";
+import {
+  buildQuoteWhatsAppUrl,
+  buildQuoteFollowUpWhatsAppUrl,
+} from "@/lib/whatsapp";
 
 interface QuoteDetailActionsProps {
   quoteId: string;
@@ -26,8 +30,10 @@ interface QuoteDetailActionsProps {
   customerEmail: string;
   customerPhone?: string | null;
   businessName?: string;
+  appOrigin?: string;
   totalFormatted: string;
   currentStatus: string;
+  followUpSentAt?: string | null;
   invoiceId?: string | null;
   invoiceNumber?: string | null;
   invoiceStatus?: string | null;
@@ -40,8 +46,10 @@ export function QuoteDetailActions({
   customerEmail,
   customerPhone,
   businessName = "Settlevo Business",
+  appOrigin = "",
   totalFormatted,
   currentStatus,
+  followUpSentAt,
   invoiceId,
   invoiceNumber,
   invoiceStatus,
@@ -50,10 +58,12 @@ export function QuoteDetailActions({
 
   const [loading, setLoading] = useState(false);
   const [showSendModal, setShowSendModal] = useState(false);
+  const [emailSentInModal, setEmailSentInModal] = useState(false);
   const [showConfirmPaidModal, setShowConfirmPaidModal] = useState(false);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [copied, setCopied] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -75,8 +85,34 @@ export function QuoteDetailActions({
   }, [showMoreMenu]);
 
   const customerUrl = `/q/${quoteToken}`;
-  const getFullCustomerUrl = () =>
-    typeof window !== "undefined" ? `${window.location.origin}${customerUrl}` : customerUrl;
+  const fullCustomerUrl = appOrigin
+    ? `${appOrigin.replace(/\/$/, "")}${customerUrl}`
+    : typeof window !== "undefined"
+    ? `${window.location.origin}${customerUrl}`
+    : customerUrl;
+
+  const trimmedEmail = customerEmail?.trim() || "";
+  const trimmedPhone = customerPhone?.trim() || "";
+
+  const initialWhatsAppUrl = trimmedPhone
+    ? buildQuoteWhatsAppUrl({
+        customerPhone: trimmedPhone,
+        customerName,
+        businessName,
+        quoteTotalFormatted: totalFormatted,
+        quoteUrl: fullCustomerUrl,
+      })
+    : null;
+
+  const followUpWhatsAppUrl = trimmedPhone
+    ? buildQuoteFollowUpWhatsAppUrl({
+        customerPhone: trimmedPhone,
+        customerName,
+        businessName,
+        quoteTotalFormatted: totalFormatted,
+        quoteUrl: fullCustomerUrl,
+      })
+    : null;
 
   async function handleConfirmPaid() {
     if (!invoiceId) {
@@ -101,33 +137,35 @@ export function QuoteDetailActions({
     }
   }
 
-  async function handleSendQuote() {
+  async function handleSendEmail(kind: "initial" | "followup") {
     setLoading(true);
     setErrorMsg(null);
+    setSuccessMsg(null);
+    setShowMoreMenu(false);
     try {
       const res = await fetch(`/api/quotes/${quoteId}/send`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ channel: "email" }),
+        body: JSON.stringify({ channel: "email", kind }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setErrorMsg(data.error || "Failed to send quote email.");
         return;
       }
-      setShowSendModal(false);
 
-      if (customerPhone) {
-        const waUrl = buildQuoteWhatsAppUrl({
-          customerPhone,
-          customerName,
-          businessName,
-          quoteTotalFormatted: totalFormatted,
-          quoteUrl: getFullCustomerUrl(),
-        });
-        window.open(waUrl, "_blank", "noopener,noreferrer");
+      if (kind === "initial" && showSendModal && initialWhatsAppUrl) {
+        setEmailSentInModal(true);
+        router.refresh();
+        return;
       }
 
+      setShowSendModal(false);
+      setSuccessMsg(
+        kind === "followup"
+          ? `Follow-up email sent to ${trimmedEmail}.`
+          : `Quote email sent to ${trimmedEmail}.`
+      );
       router.refresh();
     } catch {
       setErrorMsg("A network error occurred.");
@@ -136,45 +174,36 @@ export function QuoteDetailActions({
     }
   }
 
-  async function handleSendWhatsAppOnly() {
-    setLoading(true);
+  function recordWhatsAppChannel(kind: "initial" | "followup") {
+    // Runs alongside direct <a href={waUrl}> navigation so mobile browsers never block the WhatsApp tab.
+    setShowSendModal(false);
+    setEmailSentInModal(false);
     setErrorMsg(null);
-    try {
-      if (currentStatus === "DRAFT") {
-        const res = await fetch(`/api/quotes/${quoteId}/send`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ channel: "whatsapp" }),
-        });
-        const data = await res.json();
-        if (!res.ok) {
-          setErrorMsg(data.error || "Failed to update quote status.");
-          return;
+    fetch(`/api/quotes/${quoteId}/send`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ channel: "whatsapp", kind }),
+      keepalive: true,
+    })
+      .then((res) => {
+        if (res.ok) {
+          setSuccessMsg(
+            kind === "followup"
+              ? `Follow-up logged for WhatsApp with ${customerName}.`
+              : `Quote marked sent via WhatsApp for ${customerName}.`
+          );
+          router.refresh();
         }
-      }
-
-      if (customerPhone) {
-        const waUrl = buildQuoteWhatsAppUrl({
-          customerPhone,
-          customerName,
-          businessName,
-          quoteTotalFormatted: totalFormatted,
-          quoteUrl: getFullCustomerUrl(),
-        });
-        window.open(waUrl, "_blank", "noopener,noreferrer");
-      }
-
-      router.refresh();
-    } catch {
-      setErrorMsg("A network error occurred.");
-    } finally {
-      setLoading(false);
-    }
+      })
+      .catch(() => {
+        // Direct WhatsApp chat already opened cleanly
+      });
   }
 
   async function handleStatusChange(action: "accept" | "decline") {
     setLoading(true);
     setErrorMsg(null);
+    setSuccessMsg(null);
     setShowMoreMenu(false);
     try {
       const res = await fetch(`/api/quotes/${quoteId}/${action}`, { method: "POST" });
@@ -192,10 +221,13 @@ export function QuoteDetailActions({
   }
 
   function handleCopyLink() {
-    navigator.clipboard.writeText(getFullCustomerUrl()).then(() => {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    }).catch(() => setCopied(false));
+    navigator.clipboard
+      .writeText(fullCustomerUrl)
+      .then(() => {
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2000);
+      })
+      .catch(() => setCopied(false));
   }
 
   return (
@@ -207,19 +239,45 @@ export function QuoteDetailActions({
         </div>
       )}
 
-      {/* Primary Action + WhatsApp + More Menu */}
+      {successMsg && (
+        <div className="flex items-center gap-2 p-3 text-xs bg-[var(--color-success-bg)] text-[var(--color-primary)] rounded-[var(--radius-md)] border border-emerald-200 dark:border-emerald-800">
+          <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
+          <span>{successMsg}</span>
+        </div>
+      )}
+
+      {/* Primary Action + Separate Email / WhatsApp Channels + More Menu */}
       <div className="flex flex-wrap items-center gap-2">
         {currentStatus === "DRAFT" && (
           <>
             <button
               type="button"
               disabled={loading}
-              onClick={() => setShowSendModal(true)}
+              onClick={() => {
+                setErrorMsg(null);
+                setEmailSentInModal(false);
+                setShowSendModal(true);
+              }}
               className="inline-flex items-center justify-center gap-2 px-4 h-10 bg-[var(--color-primary)] hover:bg-[var(--color-primary-hover)] text-white text-xs font-semibold rounded-[var(--radius-md)] transition-colors shadow-sm disabled:opacity-60 cursor-pointer"
             >
               <Send className="w-3.5 h-3.5" />
               <span>Send quote</span>
             </button>
+
+            {initialWhatsAppUrl && (
+              <a
+                href={initialWhatsAppUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => recordWhatsAppChannel("initial")}
+                className="inline-flex items-center justify-center gap-1.5 px-3.5 h-10 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-[var(--radius-md)] transition-colors shadow-sm"
+                title="Send initial quote directly on WhatsApp"
+              >
+                <MessageCircle className="w-3.5 h-3.5" />
+                <span>Send WhatsApp</span>
+              </a>
+            )}
+
             <Link
               href={`/quotes/${quoteId}/edit`}
               className="inline-flex items-center justify-center gap-1.5 px-3.5 h-10 border border-[var(--color-border)] bg-[var(--color-surface)] hover:bg-[var(--color-surface-muted)] text-[var(--color-text)] text-xs font-semibold rounded-[var(--radius-md)] transition-colors"
@@ -231,15 +289,44 @@ export function QuoteDetailActions({
         )}
 
         {currentStatus === "SENT" && (
-          <button
-            type="button"
-            disabled={loading}
-            onClick={() => handleStatusChange("accept")}
-            className="inline-flex items-center justify-center gap-1.5 px-4 h-10 bg-[var(--color-primary)] hover:bg-[var(--color-primary-hover)] text-white text-xs font-semibold rounded-[var(--radius-md)] transition-colors shadow-sm disabled:opacity-60 cursor-pointer"
-          >
-            <CheckCircle2 className="w-3.5 h-3.5" />
-            <span>Mark accepted</span>
-          </button>
+          <>
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => handleStatusChange("accept")}
+              className="inline-flex items-center justify-center gap-1.5 px-4 h-10 bg-[var(--color-primary)] hover:bg-[var(--color-primary-hover)] text-white text-xs font-semibold rounded-[var(--radius-md)] transition-colors shadow-sm disabled:opacity-60 cursor-pointer"
+            >
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              <span>Mark accepted</span>
+            </button>
+
+            {followUpWhatsAppUrl && (
+              <a
+                href={followUpWhatsAppUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => recordWhatsAppChannel("followup")}
+                className="inline-flex items-center justify-center gap-1.5 px-3.5 h-10 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-[var(--radius-md)] transition-colors shadow-sm"
+                title="Send a quote follow-up message on WhatsApp"
+              >
+                <MessageCircle className="w-3.5 h-3.5" />
+                <span>WhatsApp Follow-up</span>
+              </a>
+            )}
+
+            {trimmedEmail && (
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() => handleSendEmail("followup")}
+                className="inline-flex items-center justify-center gap-1.5 px-3.5 h-10 border border-[var(--color-border)] bg-[var(--color-surface)] hover:bg-[var(--color-surface-muted)] text-[var(--color-text)] text-xs font-semibold rounded-[var(--radius-md)] transition-colors cursor-pointer disabled:opacity-60"
+                title="Send a follow-up reminder email"
+              >
+                {loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Mail className="w-3.5 h-3.5 text-[var(--color-primary)]" />}
+                <span>Email Follow-up</span>
+              </button>
+            )}
+          </>
         )}
 
         {currentStatus === "ACCEPTED" && (
@@ -270,21 +357,20 @@ export function QuoteDetailActions({
                 <span>Invoice ({invoiceNumber || "View"})</span>
               </Link>
             )}
-          </>
-        )}
 
-        {/* WhatsApp Primary Channel */}
-        {customerPhone && (
-          <button
-            type="button"
-            disabled={loading}
-            onClick={handleSendWhatsAppOnly}
-            className="inline-flex items-center justify-center gap-1.5 px-3.5 h-10 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-[var(--radius-md)] transition-colors shadow-sm cursor-pointer disabled:opacity-60"
-            title="Send quote directly via WhatsApp"
-          >
-            <MessageCircle className="w-3.5 h-3.5" />
-            <span>WhatsApp</span>
-          </button>
+            {initialWhatsAppUrl && (
+              <a
+                href={initialWhatsAppUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center justify-center gap-1.5 px-3.5 h-10 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-[var(--radius-md)] transition-colors shadow-sm"
+                title="Open customer WhatsApp chat with quote link"
+              >
+                <MessageCircle className="w-3.5 h-3.5" />
+                <span>WhatsApp</span>
+              </a>
+            )}
+          </>
         )}
 
         {/* More Actions Dropdown */}
@@ -300,7 +386,7 @@ export function QuoteDetailActions({
           </button>
 
           {showMoreMenu && (
-            <div className="absolute right-0 sm:left-0 sm:right-auto mt-1.5 w-56 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] shadow-xl py-1.5 z-30 text-xs">
+            <div className="absolute right-0 sm:left-0 sm:right-auto mt-1.5 w-60 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] shadow-xl py-1.5 z-30 text-xs">
               <button
                 type="button"
                 onClick={handleCopyLink}
@@ -321,6 +407,34 @@ export function QuoteDetailActions({
                 <span>Preview customer page</span>
               </a>
 
+              {currentStatus === "SENT" && trimmedEmail && (
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={() => handleSendEmail("initial")}
+                  className="w-full flex items-center gap-2 px-3.5 py-2.5 text-left text-[var(--color-text)] hover:bg-[var(--color-surface-muted)] cursor-pointer"
+                >
+                  <Send className="w-3.5 h-3.5 text-[var(--color-text-muted)]" />
+                  <span>Resend quote email</span>
+                </button>
+              )}
+
+              {currentStatus === "SENT" && initialWhatsAppUrl && (
+                <a
+                  href={initialWhatsAppUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => {
+                    setShowMoreMenu(false);
+                    recordWhatsAppChannel("initial");
+                  }}
+                  className="w-full flex items-center gap-2 px-3.5 py-2.5 text-left text-[var(--color-text)] hover:bg-[var(--color-surface-muted)]"
+                >
+                  <MessageCircle className="w-3.5 h-3.5 text-emerald-600" />
+                  <span>Resend initial quote on WhatsApp</span>
+                </a>
+              )}
+
               {currentStatus === "SENT" && (
                 <>
                   <div className="my-1 border-t border-[var(--color-border)]" />
@@ -340,66 +454,145 @@ export function QuoteDetailActions({
         </div>
       </div>
 
+      {currentStatus === "SENT" && followUpSentAt && (
+        <p className="text-[11px] text-[var(--color-text-muted)]">
+          Follow-up last recorded on{" "}
+          {new Date(followUpSentAt).toLocaleDateString("en-GB", {
+            day: "numeric",
+            month: "short",
+            year: "numeric",
+          })}
+          .
+        </p>
+      )}
+
       {/* Send Confirmation Modal */}
       {showSendModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[var(--color-overlay)]">
           <div className="bg-[var(--color-surface)] border border-[var(--color-border)] rounded-[var(--radius-lg)] shadow-[var(--shadow-modal)] max-w-md w-full p-6 space-y-4">
             <h3 className="text-base font-bold text-[var(--color-text)]">
-              Send quote to {customerName}?
+              {emailSentInModal ? "Quote email sent!" : `Send quote to ${customerName}`}
             </h3>
 
-            <div className="bg-[var(--color-surface-muted)] rounded-[var(--radius-md)] p-3 text-xs text-[var(--color-text-secondary)] space-y-1.5">
-              <div>Total amount: <strong className="font-semibold text-[var(--color-text)]">{totalFormatted}</strong></div>
-              <div>
-                • <strong>Email:</strong>{" "}
-                {customerEmail ? (
-                  <>Sent to <span className="font-medium text-[var(--color-primary)]">{customerEmail}</span></>
-                ) : (
-                  <span className="text-[var(--color-text-muted)] italic">No customer email — use WhatsApp or Copy Link</span>
-                )}
+            {emailSentInModal ? (
+              <div className="space-y-4">
+                <div className="flex items-start gap-2.5 p-3 rounded-[var(--radius-md)] bg-[var(--color-success-bg)] text-[var(--color-primary)] text-xs">
+                  <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>
+                    Email delivered to <strong>{trimmedEmail}</strong> and quote status updated to{" "}
+                    <strong>SENT</strong>. You can also send it directly on WhatsApp now:
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-[var(--color-border)]">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowSendModal(false);
+                      setEmailSentInModal(false);
+                    }}
+                    className="px-4 h-10 text-xs font-medium rounded-[var(--radius-md)] border border-[var(--color-border)] text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-muted)] cursor-pointer"
+                  >
+                    Done
+                  </button>
+                  {initialWhatsAppUrl && (
+                    <a
+                      href={initialWhatsAppUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => recordWhatsAppChannel("initial")}
+                      className="inline-flex items-center gap-1.5 px-4 h-10 text-xs font-semibold rounded-[var(--radius-md)] bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" />
+                      <span>Open WhatsApp Now</span>
+                    </a>
+                  )}
+                </div>
               </div>
-              {customerPhone && (
-                <div>• <strong>WhatsApp:</strong> Opens chat to <span className="font-medium text-emerald-700">{customerPhone}</span></div>
-              )}
-            </div>
+            ) : (
+              <>
+                {errorMsg && (
+                  <div className="flex items-start gap-2 p-3 text-xs bg-[var(--color-error-bg)] text-[var(--color-error)] rounded-[var(--radius-md)] border border-[#f8b4b4]">
+                    <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
+                    <span>{errorMsg}</span>
+                  </div>
+                )}
 
-            <p className="text-xs text-[var(--color-text-muted)]">
-              Once sent, the status updates to <strong>SENT</strong>{customerEmail ? " and a 3-day follow-up reminder is scheduled." : "."}
-            </p>
+                <div className="bg-[var(--color-surface-muted)] rounded-[var(--radius-md)] p-3 text-xs text-[var(--color-text-secondary)] space-y-1.5">
+                  <div>
+                    Total amount: <strong className="font-semibold text-[var(--color-text)]">{totalFormatted}</strong>
+                  </div>
+                  <div>
+                    • <strong>Email (Automatic):</strong>{" "}
+                    {trimmedEmail ? (
+                      <>
+                        Sends automatically to <span className="font-medium text-[var(--color-primary)]">{trimmedEmail}</span>
+                      </>
+                    ) : (
+                      <span className="text-[var(--color-text-muted)] italic">No customer email — use WhatsApp or Copy Link</span>
+                    )}
+                  </div>
+                  <div>
+                    • <strong>WhatsApp (Pre-filled Chat):</strong>{" "}
+                    {trimmedPhone ? (
+                      <>
+                        Opens WhatsApp chat to <span className="font-medium text-emerald-700 dark:text-emerald-400">{trimmedPhone}</span> so you tap Send
+                      </>
+                    ) : (
+                      <span className="text-[var(--color-text-muted)] italic">No customer WhatsApp number saved</span>
+                    )}
+                  </div>
+                </div>
 
-            <div className="pt-3 border-t border-[var(--color-border)] flex flex-wrap items-center justify-end gap-2">
-              <button
-                type="button"
-                disabled={loading}
-                onClick={() => setShowSendModal(false)}
-                className="px-4 h-10 text-xs font-medium rounded-[var(--radius-md)] border border-[var(--color-border)] text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-muted)] cursor-pointer"
-              >
-                Cancel
-              </button>
-              {customerEmail ? (
-                <button
-                  type="button"
-                  disabled={loading}
-                  onClick={handleSendQuote}
-                  className="px-4 h-10 text-xs font-semibold rounded-[var(--radius-md)] bg-[var(--color-primary)] hover:bg-[var(--color-primary-hover)] text-white disabled:opacity-60 shadow-sm cursor-pointer"
-                >
-                  {loading ? "Sending..." : "Send quote"}
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  disabled={loading}
-                  onClick={async () => {
-                    setShowSendModal(false);
-                    await handleSendWhatsAppOnly();
-                  }}
-                  className="inline-flex items-center gap-1.5 px-4 h-10 text-xs font-semibold rounded-[var(--radius-md)] bg-emerald-600 hover:bg-emerald-700 text-white disabled:opacity-60 shadow-sm cursor-pointer"
-                >
-                  <MessageCircle className="w-3.5 h-3.5" />
-                  <span>{loading ? "Preparing..." : customerPhone ? "Send via WhatsApp" : "Mark as Sent"}</span>
-                </button>
-              )}
-            </div>
+                <p className="text-xs text-[var(--color-text-muted)]">
+                  Sending updates the status to <strong>SENT</strong>{trimmedEmail ? " and schedules automatic email follow-ups." : "."}
+                </p>
+
+                <div className="pt-3 border-t border-[var(--color-border)] flex flex-wrap items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={() => setShowSendModal(false)}
+                    className="px-4 h-10 text-xs font-medium rounded-[var(--radius-md)] border border-[var(--color-border)] text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-muted)] cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+
+                  {initialWhatsAppUrl && (
+                    <a
+                      href={initialWhatsAppUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => recordWhatsAppChannel("initial")}
+                      className="inline-flex items-center gap-1.5 px-4 h-10 text-xs font-semibold rounded-[var(--radius-md)] bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" />
+                      <span>Send via WhatsApp</span>
+                    </a>
+                  )}
+
+                  {trimmedEmail ? (
+                    <button
+                      type="button"
+                      disabled={loading}
+                      onClick={() => handleSendEmail("initial")}
+                      className="inline-flex items-center gap-1.5 px-4 h-10 text-xs font-semibold rounded-[var(--radius-md)] bg-[var(--color-primary)] hover:bg-[var(--color-primary-hover)] text-white disabled:opacity-60 shadow-sm cursor-pointer"
+                    >
+                      {loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Mail className="w-3.5 h-3.5" />}
+                      <span>{loading ? "Sending..." : initialWhatsAppUrl ? "Send Email First" : "Send Email"}</span>
+                    </button>
+                  ) : !initialWhatsAppUrl ? (
+                    <button
+                      type="button"
+                      disabled={loading}
+                      onClick={() => recordWhatsAppChannel("initial")}
+                      className="px-4 h-10 text-xs font-semibold rounded-[var(--radius-md)] bg-[var(--color-primary)] hover:bg-[var(--color-primary-hover)] text-white disabled:opacity-60 shadow-sm cursor-pointer"
+                    >
+                      Mark Sent &amp; Copy Link
+                    </button>
+                  ) : null}
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}

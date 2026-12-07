@@ -211,11 +211,6 @@ export function QuoteEditor({
     e.preventDefault();
     setErrorMsg(null);
 
-    if (!lead.email) {
-      setErrorMsg("Customer email is missing on this request. Please add an email before creating a quote.");
-      return;
-    }
-
     if (items.length === 0) {
       setErrorMsg("Please add at least one line item.");
       return;
@@ -311,7 +306,9 @@ export function QuoteEditor({
           </div>
           <div>
             <span className="block text-[var(--color-text-muted)] mb-0.5">Email</span>
-            <span className="font-medium text-[var(--color-text)] break-all">{lead.email}</span>
+            <span className="font-medium text-[var(--color-text)] break-all">
+              {lead.email || <span className="text-[var(--color-text-muted)] italic">No email (WhatsApp / link)</span>}
+            </span>
           </div>
           <div>
             <span className="block text-[var(--color-text-muted)] mb-0.5">Phone</span>

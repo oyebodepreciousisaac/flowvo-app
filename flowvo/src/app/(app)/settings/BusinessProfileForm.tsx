@@ -889,7 +889,7 @@ export function BusinessProfileForm({
               </div>
               <div>
                 <label className="block text-xs font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider mb-1">
-                  Customer Phone / WhatsApp
+                  Business WhatsApp / Phone (Shown to Customers)
                 </label>
                 <input
                   type="tel"
@@ -898,18 +898,24 @@ export function BusinessProfileForm({
                   placeholder="e.g. +234 803 000 0000"
                   className="w-full h-10 px-3 text-sm rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text)]"
                 />
+                <p className="mt-1 text-[11px] text-[var(--color-text-muted)]">
+                  Shown on your quotes &amp; invoices so customers can tap to message you on WhatsApp.
+                </p>
               </div>
               <div>
                 <label className="block text-xs font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider mb-1">
-                  Owner WhatsApp Alerts Number
+                  Owner Alert Number (Optional)
                 </label>
                 <input
                   type="tel"
                   value={notificationPhone}
                   onChange={(e) => setNotificationPhone(e.target.value)}
-                  placeholder="Number to receive payment alerts"
+                  placeholder="Optional backup number for alerts"
                   className="w-full h-10 px-3 text-sm rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text)]"
                 />
+                <p className="mt-1 text-[11px] text-[var(--color-text-muted)]">
+                  Defaults to your main Business WhatsApp above if left blank.
+                </p>
               </div>
             </div>
 

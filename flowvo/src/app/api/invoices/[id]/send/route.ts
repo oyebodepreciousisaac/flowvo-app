@@ -252,5 +252,17 @@ export async function POST(
     },
   });
 
+  if (channel !== "whatsapp" && !emailSuccess) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: emailError || "Failed to send invoice email. Check email settings or use WhatsApp / Copy Link.",
+        invoice: updatedInvoice,
+        channel,
+      },
+      { status: 502 }
+    );
+  }
+
   return NextResponse.json({ ok: true, invoice: updatedInvoice, channel });
 }

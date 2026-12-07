@@ -43,6 +43,31 @@ describe("Industry Starter Packs & Email Safety Helpers", () => {
     expect(hasUsableEmail("invalid-email")).toBe(false);
     expect(hasUsableEmail(null)).toBe(false);
   });
+
+  it("builds distinct WhatsApp URLs for initial quotes vs quote follow-ups", async () => {
+    const { buildQuoteWhatsAppUrl, buildQuoteFollowUpWhatsAppUrl } = await import("@/lib/whatsapp");
+    const initial = decodeURIComponent(
+      buildQuoteWhatsAppUrl({
+        customerPhone: "+234 809 111 2233",
+        customerName: "Amaka Walkin",
+        businessName: "Kemi Couture",
+        quoteTotalFormatted: "₦35,000",
+        quoteUrl: "https://settlevo.app/q/tok1",
+      })
+    );
+    const followup = decodeURIComponent(
+      buildQuoteFollowUpWhatsAppUrl({
+        customerPhone: "+234 809 111 2233",
+        customerName: "Amaka Walkin",
+        businessName: "Kemi Couture",
+        quoteTotalFormatted: "₦35,000",
+        quoteUrl: "https://settlevo.app/q/tok1",
+      })
+    );
+    expect(initial).toContain("has sent you a quote");
+    expect(followup).toContain("just checking in");
+    expect(initial).not.toBe(followup);
+  });
 });
 
 describe("Walk-in & WhatsApp-First Flows (Optional Customer Email)", () => {
@@ -206,11 +231,46 @@ describe("Walk-in & WhatsApp-First Flows (Optional Customer Email)", () => {
           "content-type": "application/json",
           origin: "http://localhost:3000",
         },
-        body: JSON.stringify({ channel: "whatsapp" }),
+        body: JSON.stringify({ channel: "whatsapp", kind: "initial" }),
       }),
       { params: Promise.resolve({ id: quote.id }) }
     );
     expect(waAttempt.status).toBe(200);
+
+    // Follow-up via WhatsApp on a SENT quote sets followUpSentAt separately from initial send
+    const waFollowUp = await sendQuote(
+      new NextRequest(`http://localhost:3000/api/quotes/${quote.id}/send`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: "http://localhost:3000",
+        },
+        body: JSON.stringify({ channel: "whatsapp", kind: "followup" }),
+      }),
+      { params: Promise.resolve({ id: quote.id }) }
+    );
+    expect(waFollowUp.status).toBe(200);
+    const updatedQuote = await prisma.quote.findUnique({ where: { id: quote.id } });
+    expect(updatedQuote?.followUpSentAt).not.toBeNull();
+
+    const { buildQuoteWhatsAppUrl, buildQuoteFollowUpWhatsAppUrl } = await import("@/lib/whatsapp");
+    const initUrl = buildQuoteWhatsAppUrl({
+      customerPhone: "+234 809 111 2233",
+      customerName: "Amaka Walkin",
+      businessName: "Kemi Couture",
+      quoteTotalFormatted: "₦35,000",
+      quoteUrl: "https://settlevo.app/q/tok1",
+    });
+    const followUrl = buildQuoteFollowUpWhatsAppUrl({
+      customerPhone: "+234 809 111 2233",
+      customerName: "Amaka Walkin",
+      businessName: "Kemi Couture",
+      quoteTotalFormatted: "₦35,000",
+      quoteUrl: "https://settlevo.app/q/tok1",
+    });
+    expect(decodeURIComponent(initUrl)).toContain("has sent you a quote");
+    expect(decodeURIComponent(followUrl)).toContain("just checking in");
+    expect(initUrl).not.toBe(followUrl);
   });
 
   it("requires and saves business WhatsApp/phone number during registration", async () => {

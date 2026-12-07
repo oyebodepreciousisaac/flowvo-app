@@ -58,6 +58,34 @@ You can review everything and confirm with one tap. No signup needed!`;
   return `https://wa.me/${phone}?text=${encodeURIComponent(text)}`;
 }
 
+export function buildQuoteFollowUpWhatsAppUrl({
+  customerPhone,
+  customerName,
+  businessName,
+  quoteTotalFormatted,
+  quoteUrl,
+}: {
+  customerPhone: string;
+  customerName: string;
+  businessName: string;
+  quoteTotalFormatted: string;
+  quoteUrl: string;
+}): string {
+  const phone = cleanPhoneForWhatsApp(customerPhone);
+  const firstName = customerName.split(" ")[0] || customerName;
+
+  const text = `Hi ${firstName} 👋, just checking in from *${businessName}* regarding the quote we shared for *${quoteTotalFormatted}*.
+
+Let us know if you have any questions or would like any adjustments before locking it in.
+
+📋 *Review or accept anytime here:*
+${quoteUrl}
+
+Thank you! 🙏`;
+
+  return `https://wa.me/${phone}?text=${encodeURIComponent(text)}`;
+}
+
 export function buildInvoiceWhatsAppUrl({
   customerPhone,
   customerName,

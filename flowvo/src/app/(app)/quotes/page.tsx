@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { getCurrentSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { QuotesView, type QuoteItemData } from "./QuotesView";
+import { getCanonicalOrigin } from "@/lib/security";
 import { Plus } from "lucide-react";
 
 export const metadata: Metadata = { title: "Quotes — Settlevo" };
@@ -22,6 +23,7 @@ export default async function QuotesPage() {
           id: true,
           customerName: true,
           email: true,
+          phone: true,
           serviceType: true,
         },
       },
@@ -36,12 +38,15 @@ export default async function QuotesPage() {
   });
 
   const businessCurrency = (session.user.business?.currency || "NGN").toUpperCase();
+  const businessName = session.user.business?.name || "Settlevo Business";
+  const appOrigin = getCanonicalOrigin();
 
   const quotes: QuoteItemData[] = rawQuotes.map((q) => ({
     id: q.id,
     quoteNumber: `Q-${q.id.slice(-6).toUpperCase()}`,
     customerName: q.lead.customerName,
     customerEmail: q.lead.email,
+    customerPhone: q.lead.phone,
     total: q.total,
     currency: (q.currency || businessCurrency).toUpperCase(),
     status: q.status,
@@ -81,7 +86,12 @@ export default async function QuotesPage() {
       </div>
 
       {/* Interactive Quotes View with Search & Status Modal Filtering */}
-      <QuotesView initialQuotes={quotes} businessCurrency={businessCurrency} />
+      <QuotesView
+        initialQuotes={quotes}
+        businessCurrency={businessCurrency}
+        businessName={businessName}
+        appOrigin={appOrigin}
+      />
     </div>
   );
 }
