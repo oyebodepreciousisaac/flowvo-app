@@ -3,6 +3,11 @@ import { prisma } from "@/lib/prisma";
 import { formatAmount, getCurrencySymbol } from "./currency";
 
 export { formatAmount, getCurrencySymbol };
+export {
+  formatDisplayPaymentReference,
+  getInvoiceDocumentTypeLabel,
+  getEffectiveInvoiceStatus,
+} from "./invoice-format";
 
 /**
  * Generates a high-entropy 256-bit capability token for public invoice & receipt portals.

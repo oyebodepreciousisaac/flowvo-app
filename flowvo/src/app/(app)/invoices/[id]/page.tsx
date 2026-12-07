@@ -6,8 +6,8 @@ import { prisma } from "@/lib/prisma";
 import { StatusChip } from "@/components/ui/StatusChip";
 import { ActivityTimeline } from "@/components/ActivityTimeline";
 import { formatAmount, convertCurrency } from "@/lib/currency";
+import { formatDisplayPaymentReference } from "@/lib/invoice";
 import { LineItem } from "@/lib/email-templates/quote-email";
-import { decryptField } from "@/lib/security";
 import { parseBusinessBankDetails } from "@/lib/bank-details";
 import { InvoiceDetailActions } from "./InvoiceDetailActions";
 import { ArrowLeft, Mail, Calendar, Briefcase, FileText, Globe, ExternalLink, Printer } from "lucide-react";
@@ -82,11 +82,8 @@ export default async function InvoiceDetailPage({ params }: PageProps) {
     month: "short",
     year: "numeric",
   });
-  const issueTimeFormatted = new Date(invoice.createdAt).toLocaleTimeString("en-GB", {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
 
+  const displayPaymentRef = formatDisplayPaymentReference(invoice.paymentReference);
   const bankDetails = parseBusinessBankDetails(invoice.business);
 
   return (
@@ -415,11 +412,11 @@ export default async function InvoiceDetailPage({ params }: PageProps) {
                   </span>
                 </div>
               )}
-              {invoice.paymentReference && (
+              {displayPaymentRef && (
                 <div className="flex items-center justify-between gap-2 py-1.5 border-b border-[var(--color-border)] min-w-0">
                   <span className="shrink-0 text-[var(--color-text-secondary)]">Payment Reference</span>
-                  <span className="font-mono text-[var(--color-text)] text-[11px] truncate max-w-[140px] text-right" title={invoice.paymentReference}>
-                    {invoice.paymentReference}
+                  <span className="font-mono text-[var(--color-text)] text-[11px] truncate max-w-[140px] text-right">
+                    {displayPaymentRef}
                   </span>
                 </div>
               )}

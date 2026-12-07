@@ -18,6 +18,7 @@ import {
 import { buildCustomerPaymentProofWhatsAppUrl } from "@/lib/whatsapp";
 
 import { cleanNotesText } from "@/lib/bank-details";
+import { formatDisplayPaymentReference } from "@/lib/invoice-format";
 
 interface CustomerInvoicePaymentCardProps {
   invoiceId: string;
@@ -131,9 +132,9 @@ export function CustomerInvoicePaymentCard({
           </p>
         </div>
 
-        {paymentReference && (
+        {formatDisplayPaymentReference(paymentReference) && (
           <div className="inline-block px-3 py-1 bg-white dark:bg-emerald-900/30 rounded border border-emerald-200 dark:border-emerald-800 text-xs font-mono text-emerald-900 dark:text-emerald-200">
-            Receipt Ref: {paymentReference}
+            Receipt Ref: {formatDisplayPaymentReference(paymentReference)}
           </div>
         )}
 
