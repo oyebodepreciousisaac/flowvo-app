@@ -19,6 +19,8 @@ import {
 } from "lucide-react";
 import { DashboardQuickActions } from "./DashboardQuickActions";
 import { NewLeadModal } from "@/app/(app)/leads/NewLeadModal";
+import { MissingPhoneBanner } from "@/components/onboarding/MissingPhoneBanner";
+import { hasBusinessPhone } from "@/lib/phone";
 
 export const metadata: Metadata = {
   title: "Dashboard — Settlevo",
@@ -208,6 +210,8 @@ export default async function DashboardPage() {
     });
   }
 
+  const showMissingPhoneBanner = Boolean(business && !hasBusinessPhone(business));
+
   return (
     <div className="space-y-6 sm:space-y-8">
       {/* Top Header + Quick Actions */}
@@ -222,6 +226,11 @@ export default async function DashboardPage() {
         </div>
         <DashboardQuickActions businessSlug={business?.slug || ""} presets={presets} />
       </div>
+
+      {/* Backfill prompt for older accounts missing WhatsApp/phone */}
+      {showMissingPhoneBanner && (
+        <MissingPhoneBanner businessName={business?.name} />
+      )}
 
       {/* 3-Step Setup Checklist (auto-hides once finished) */}
       {showSetupChecklist && (

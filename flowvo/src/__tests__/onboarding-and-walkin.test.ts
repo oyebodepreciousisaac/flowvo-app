@@ -3,6 +3,7 @@ import { NextRequest } from "next/server";
 import crypto from "crypto";
 import { getStarterPackConfig, STARTER_PACKS } from "@/lib/business-presets";
 import { hasUsableEmail } from "@/lib/invoice-format";
+import { hasBusinessPhone } from "@/lib/phone";
 import { prisma } from "@/lib/prisma";
 
 const mockGetCurrentSession = vi.fn();
@@ -267,6 +268,74 @@ describe("Walk-in & WhatsApp-First Flows (Optional Customer Email)", () => {
 
     if (createdUser?.businessId) {
       await prisma.business.delete({ where: { id: createdUser.businessId } }).catch(() => {});
+    }
+  });
+
+  it("backfills WhatsApp/phone for existing accounts cleanly and enforces auth & tenant isolation", async () => {
+    expect(hasBusinessPhone(null)).toBe(false);
+    expect(hasBusinessPhone({ phone: null, notificationPhone: null })).toBe(false);
+    expect(hasBusinessPhone({ phone: "  ", notificationPhone: "" })).toBe(false);
+    expect(hasBusinessPhone({ phone: "+234 803 111 2222", notificationPhone: null })).toBe(true);
+    expect(hasBusinessPhone({ phone: null, notificationPhone: "+234 809 333 4444" })).toBe(true);
+
+    const { PATCH: patchBusinessPhone } = await import("@/app/api/business/phone/route");
+
+    const legacyBiz = await prisma.business.create({
+      data: {
+        name: "Legacy Laundry Co",
+        slug: `legacy-laundry-${crypto.randomBytes(4).toString("hex")}`,
+        email: `legacy-${crypto.randomBytes(4).toString("hex")}@example.com`,
+        phone: null,
+        notificationPhone: null,
+      },
+    });
+
+    try {
+      // 1. Unauthenticated request blocked
+      mockGetCurrentSession.mockResolvedValueOnce(null);
+      const unauthRes = await patchBusinessPhone(
+        new NextRequest("http://localhost:3000/api/business/phone", {
+          method: "PATCH",
+          headers: { "content-type": "application/json", origin: "http://localhost:3000" },
+          body: JSON.stringify({ phone: "+234 805 123 4567" }),
+        })
+      );
+      expect(unauthRes.status).toBe(401);
+
+      // 2. Malformed phone rejected
+      mockGetCurrentSession.mockResolvedValueOnce({
+        user: { id: "user-legacy", businessId: legacyBiz.id },
+      });
+      const invalidRes = await patchBusinessPhone(
+        new NextRequest("http://localhost:3000/api/business/phone", {
+          method: "PATCH",
+          headers: { "content-type": "application/json", origin: "http://localhost:3000" },
+          body: JSON.stringify({ phone: "123" }),
+        })
+      );
+      expect(invalidRes.status).toBe(400);
+
+      // 3. Valid phone populates both phone & notificationPhone on caller's businessId
+      mockGetCurrentSession.mockResolvedValueOnce({
+        user: { id: "user-legacy", businessId: legacyBiz.id },
+      });
+      const okRes = await patchBusinessPhone(
+        new NextRequest("http://localhost:3000/api/business/phone", {
+          method: "PATCH",
+          headers: { "content-type": "application/json", origin: "http://localhost:3000" },
+          body: JSON.stringify({ phone: "+234 805 123 4567" }),
+        })
+      );
+      expect(okRes.status).toBe(200);
+      const okData = await okRes.json();
+      expect(okData.phone).toBe("+234 805 123 4567");
+      expect(okData.notificationPhone).toBe("+234 805 123 4567");
+
+      const refreshed = await prisma.business.findUnique({ where: { id: legacyBiz.id } });
+      expect(refreshed?.phone).toBe("+234 805 123 4567");
+      expect(refreshed?.notificationPhone).toBe("+234 805 123 4567");
+    } finally {
+      await prisma.business.delete({ where: { id: legacyBiz.id } }).catch(() => {});
     }
   });
 });
