@@ -1,19 +1,24 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
-import Link from "next/link";
+import React, { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import {
   Activity,
-  Briefcase,
+  AlertTriangle,
   Building2,
+  Calendar,
+  CheckCircle2,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   CreditCard,
+  Download,
+  ExternalLink,
   FileText,
   Receipt,
   Search,
   TrendingUp,
-  UserCheck,
   Users,
   Wallet,
   X,
@@ -22,16 +27,40 @@ import {
   BUSINESS_CATEGORY_CONFIGS,
   type BusinessCategory,
 } from "@/lib/business-presets";
-import {
-  calculateMultiCurrencyTotals,
-  formatAmount,
-} from "@/lib/currency";
+import type { AdminDateRangeKey, AdminTrendPoint } from "@/lib/admin-telemetry";
+import { calculateMultiCurrencyTotals, formatAmount } from "@/lib/currency";
+import { AdminAnalyticsCharts } from "@/components/admin/AdminAnalyticsCharts";
+
+export type AdminTab = "businesses" | "users" | "operations";
+export type SortMode = "NEWEST" | "HIGHEST_PAID" | "MOST_ACTIVITY" | "NAME_ASC";
+export type PaymentFilter =
+  | "ALL"
+  | "PAID_ONLY"
+  | "ONLINE_ONLY"
+  | "MANUAL_ONLY"
+  | "NEEDS_SETUP";
+export type OperationFilter = "ALL" | "PAID" | "FAILURES";
 
 export interface AdminUserItem {
   id: string;
   name: string | null;
   email: string;
   createdAt: string;
+}
+
+export interface AdminUserRowItem {
+  id: string;
+  name: string | null;
+  email: string;
+  createdAt: string;
+  businessId: string;
+  businessName: string;
+  businessSlug: string;
+  businessCategory: string;
+  currency: string;
+  opsCount: number;
+  paidTotal: number;
+  paidCount: number;
 }
 
 export interface AdminActivityItem {
@@ -58,6 +87,7 @@ export interface AdminBusinessItem {
   workLabel: string;
   paymentGateway: string;
   paymentsEnabled: boolean;
+  isPaymentReady: boolean;
   createdAt: string;
   users: AdminUserItem[];
   counts: {
@@ -83,14 +113,62 @@ export interface AdminBusinessItem {
 
 interface AdminDashboardClientProps {
   businesses: AdminBusinessItem[];
+  users: AdminUserRowItem[];
   activities: AdminActivityItem[];
-  includeTests: boolean;
-  orphanTestCount: number;
+  metrics: {
+    totalBusinesses: number;
+    totalUsers: number;
+    newSignupsInWindow: number;
+    onlineGatewayCount: number;
+    paymentReadyCount: number;
+    activeOperatingCount: number;
+    paidTotalNgn: number;
+    paidTotalUsd: number;
+    paidCurrencies: Array<{ code: string; amount: number }>;
+    paidCount: number;
+    unpaidTotalNgn: number;
+    unpaidTotalUsd: number;
+    unpaidCount: number;
+    funnel: {
+      leads: number;
+      quotes: number;
+      jobs: number;
+      invoices: number;
+      paidInvoices: number;
+    };
+    categories: Array<{ category: string; count: number }>;
+  };
+  trend: AdminTrendPoint[];
+  filters: {
+    tab: AdminTab;
+    range: AdminDateRangeKey;
+    rangeLabel: string;
+    from: string;
+    to: string;
+    joinedOnly: boolean;
+    q: string;
+    category: string;
+    payment: PaymentFilter;
+    sort: SortMode;
+    opFilter: OperationFilter;
+  };
+  pagination: {
+    page: number;
+    totalPages: number;
+    totalItems: number;
+    startItem: number;
+    endItem: number;
+  };
 }
 
-type AdminTab = "businesses" | "users" | "operations";
-type SortMode = "NEWEST" | "HIGHEST_PAID" | "MOST_ACTIVITY" | "NAME_ASC";
-type PaymentFilter = "ALL" | "PAID_ONLY" | "ONLINE_ONLY" | "MANUAL_ONLY";
+const DATE_PRESETS: Array<{ key: AdminDateRangeKey; label: string }> = [
+  { key: "all", label: "All Time" },
+  { key: "today", label: "Today" },
+  { key: "7d", label: "7 Days" },
+  { key: "30d", label: "30 Days" },
+  { key: "90d", label: "90 Days" },
+  { key: "custom", label: "Custom" },
+];
 
 function getCategoryLabel(category: string): string {
   const key = category as BusinessCategory;
@@ -118,358 +196,391 @@ function formatEventLabel(eventType: string): string {
   return eventType.replace(/\./g, " · ");
 }
 
+function csvCell(value: unknown): string {
+  const str = String(value ?? "").replace(/"/g, '""');
+  return `"${str}"`;
+}
+
 export function AdminDashboardClient({
   businesses,
+  users,
   activities,
-  includeTests,
-  orphanTestCount,
+  metrics,
+  trend,
+  filters,
+  pagination,
 }: AdminDashboardClientProps) {
-  const [activeTab, setActiveTab] = useState<AdminTab>("businesses");
-  const [searchQuery, setSearchQuery] = useState("");
-  const [categoryFilter, setCategoryFilter] = useState<string>("ALL");
-  const [paymentFilter, setPaymentFilter] = useState<PaymentFilter>("ALL");
-  const [sortMode, setSortMode] = useState<SortMode>("NEWEST");
+  const router = useRouter();
+  const [isPending, startTransition] = useTransition();
+
+  const [searchInput, setSearchInput] = useState(filters.q);
+  const [customFrom, setCustomFrom] = useState(filters.from);
+  const [customTo, setCustomTo] = useState(filters.to);
+  const [showCustomDates, setShowCustomDates] = useState(filters.range === "custom");
   const [expandedBizId, setExpandedBizId] = useState<string | null>(null);
 
-  const normalizedQuery = searchQuery.trim().toLowerCase();
-
-  const filteredBusinesses = useMemo(() => {
-    const matches = businesses.filter((biz) => {
-      if (categoryFilter !== "ALL" && biz.businessCategory !== categoryFilter) {
-        return false;
-      }
-
-      const isOnline = biz.paymentsEnabled && biz.paymentGateway !== "MANUAL";
-      if (paymentFilter === "ONLINE_ONLY" && !isOnline) return false;
-      if (paymentFilter === "MANUAL_ONLY" && isOnline) return false;
-      if (paymentFilter === "PAID_ONLY" && biz.paidCount === 0) return false;
-
-      if (!normalizedQuery) return true;
-
-      const userMatch = biz.users.some(
-        (u) =>
-          (u.name || "").toLowerCase().includes(normalizedQuery) ||
-          u.email.toLowerCase().includes(normalizedQuery)
-      );
-      const opMatch = biz.recentOperations.some(
-        (op) =>
-          op.eventType.toLowerCase().includes(normalizedQuery) ||
-          (op.detail || "").toLowerCase().includes(normalizedQuery)
-      );
-
-      return (
-        biz.name.toLowerCase().includes(normalizedQuery) ||
-        biz.email.toLowerCase().includes(normalizedQuery) ||
-        biz.slug.toLowerCase().includes(normalizedQuery) ||
-        biz.currency.toLowerCase().includes(normalizedQuery) ||
-        userMatch ||
-        opMatch
-      );
-    });
-
-    const copy = [...matches];
-    copy.sort((a, b) => {
-      if (sortMode === "HIGHEST_PAID") {
-        const aUsd = calculateMultiCurrencyTotals(a.paidInvoices, "USD").convertedTotal;
-        const bUsd = calculateMultiCurrencyTotals(b.paidInvoices, "USD").convertedTotal;
-        return bUsd - aUsd;
-      }
-      if (sortMode === "MOST_ACTIVITY") {
-        const aTotal = a.counts.leads + a.counts.quotes + a.counts.jobs + a.counts.invoices;
-        const bTotal = b.counts.leads + b.counts.quotes + b.counts.jobs + b.counts.invoices;
-        return bTotal - aTotal;
-      }
-      if (sortMode === "NAME_ASC") {
-        return a.name.localeCompare(b.name);
-      }
-      return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
-    });
-
-    return copy;
-  }, [businesses, categoryFilter, paymentFilter, normalizedQuery, sortMode]);
-
-  // Flat user directory derived directly from filtered businesses
-  const userRows = useMemo(() => {
-    const rows: Array<{
-      user: AdminUserItem;
-      business: AdminBusinessItem;
-    }> = [];
-
-    for (const biz of filteredBusinesses) {
-      for (const user of biz.users) {
-        if (
-          !normalizedQuery ||
-          (user.name || "").toLowerCase().includes(normalizedQuery) ||
-          user.email.toLowerCase().includes(normalizedQuery) ||
-          biz.name.toLowerCase().includes(normalizedQuery) ||
-          biz.slug.toLowerCase().includes(normalizedQuery)
-        ) {
-          rows.push({ user, business: biz });
-        }
-      }
-    }
-    return rows;
-  }, [filteredBusinesses, normalizedQuery]);
-
-  const filteredActivities = useMemo(() => {
-    const allowedBizIds = new Set(filteredBusinesses.map((b) => b.id));
-    return activities.filter((act) => {
-      if (!allowedBizIds.has(act.businessId)) return false;
-      if (!normalizedQuery) return true;
-      return (
-        act.businessName.toLowerCase().includes(normalizedQuery) ||
-        act.ownerName.toLowerCase().includes(normalizedQuery) ||
-        act.eventType.toLowerCase().includes(normalizedQuery) ||
-        (act.detail || "").toLowerCase().includes(normalizedQuery)
-      );
-    });
-  }, [activities, filteredBusinesses, normalizedQuery]);
-
-  // Aggregate KPIs across current filtered business scope
-  const metrics = useMemo(() => {
-    const paidItems: Array<{ total: number; currency: string }> = [];
-    const unpaidItems: Array<{ total: number; currency: string }> = [];
-    let totalUsers = 0;
-    let totalLeads = 0;
-    let totalQuotes = 0;
-    let totalJobs = 0;
-    let totalInvoices = 0;
-    let paidInvoiceCount = 0;
-    let unpaidInvoiceCount = 0;
-    let onlineCheckoutCount = 0;
-    const categoryCounts = new Map<string, number>();
-
-    for (const biz of filteredBusinesses) {
-      totalUsers += biz.counts.users;
-      totalLeads += biz.counts.leads;
-      totalQuotes += biz.counts.quotes;
-      totalJobs += biz.counts.jobs;
-      totalInvoices += biz.counts.invoices;
-      paidInvoiceCount += biz.paidCount;
-      unpaidInvoiceCount += biz.unpaidCount;
-      paidItems.push(...biz.paidInvoices);
-      unpaidItems.push(...biz.unpaidInvoices);
-
-      categoryCounts.set(
-        biz.businessCategory,
-        (categoryCounts.get(biz.businessCategory) ?? 0) + 1
-      );
-      if (biz.paymentsEnabled && biz.paymentGateway !== "MANUAL") {
-        onlineCheckoutCount += 1;
-      }
-    }
-
-    const paidInUsd = calculateMultiCurrencyTotals(paidItems, "USD");
-    const paidInNgn = calculateMultiCurrencyTotals(paidItems, "NGN");
-    const unpaidInUsd = calculateMultiCurrencyTotals(unpaidItems, "USD");
-    const unpaidInNgn = calculateMultiCurrencyTotals(unpaidItems, "NGN");
-
-    return {
-      totalUsers,
-      totalLeads,
-      totalQuotes,
-      totalJobs,
-      totalInvoices,
-      paidInvoiceCount,
-      unpaidInvoiceCount,
-      onlineCheckoutCount,
-      categoryCounts,
-      paidInUsd,
-      paidInNgn,
-      unpaidInUsd,
-      unpaidInNgn,
+  function navigateWithParams(
+    updates: Partial<{
+      tab: AdminTab;
+      range: AdminDateRangeKey;
+      from: string;
+      to: string;
+      joinedOnly: boolean;
+      q: string;
+      category: string;
+      payment: PaymentFilter;
+      sort: SortMode;
+      opFilter: OperationFilter;
+      page: number;
+    }>
+  ) {
+    const next = {
+      tab: updates.tab ?? filters.tab,
+      range: updates.range ?? filters.range,
+      from: updates.from ?? filters.from,
+      to: updates.to ?? filters.to,
+      joinedOnly: updates.joinedOnly ?? filters.joinedOnly,
+      q: updates.q ?? filters.q,
+      category: updates.category ?? filters.category,
+      payment: updates.payment ?? filters.payment,
+      sort: updates.sort ?? filters.sort,
+      opFilter: updates.opFilter ?? filters.opFilter,
+      page: updates.page ?? 1,
     };
-  }, [filteredBusinesses]);
 
-  const hasActiveFilter =
-    Boolean(normalizedQuery) ||
-    categoryFilter !== "ALL" ||
-    paymentFilter !== "ALL" ||
-    sortMode !== "NEWEST";
+    const params = new URLSearchParams();
+    if (next.tab !== "businesses") params.set("tab", next.tab);
+    if (next.range !== "all") params.set("range", next.range);
+    if (next.range === "custom") {
+      if (next.from) params.set("from", next.from);
+      if (next.to) params.set("to", next.to);
+    }
+    if (next.joinedOnly) params.set("joinedOnly", "1");
+    if (next.q.trim()) params.set("q", next.q.trim());
+    if (next.category !== "ALL") params.set("category", next.category);
+    if (next.payment !== "ALL") params.set("payment", next.payment);
+    if (next.sort !== "NEWEST") params.set("sort", next.sort);
+    if (next.opFilter !== "ALL") params.set("opFilter", next.opFilter);
+    if (next.page > 1) params.set("page", String(next.page));
+
+    const qs = params.toString();
+    startTransition(() => {
+      router.push(qs ? `/admin?${qs}` : "/admin");
+    });
+  }
+
+  function handleSearchSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    navigateWithParams({ q: searchInput, page: 1 });
+  }
+
+  function handleExportCsv() {
+    let headers: string[] = [];
+    let rows: string[][] = [];
+
+    if (filters.tab === "users") {
+      headers = ["Owner Name", "Email", "Business", "Category", "Currency", "Operations", "Paid Amount", "Joined"];
+      rows = users.map((u) => [
+        u.name || "Unnamed User",
+        u.email,
+        u.businessName,
+        getCategoryLabel(u.businessCategory),
+        u.currency,
+        String(u.opsCount),
+        formatAmount(u.paidTotal, u.currency),
+        formatDateShort(u.createdAt),
+      ]);
+    } else if (filters.tab === "operations") {
+      headers = ["Business", "Owner", "Event", "Status", "Detail", "Occurred At"];
+      rows = activities.map((a) => [
+        a.businessName,
+        a.ownerName,
+        a.eventType,
+        a.status,
+        a.detail || a.entityType,
+        formatDateTimeShort(a.occurredAt),
+      ]);
+    } else {
+      headers = ["Business", "Owner", "Email", "Category", "Currency", "Gateway", "Requests", "Quotes", "Work", "Invoices", "Paid Amount", "Joined"];
+      rows = businesses.map((b) => {
+        const owner = b.users[0];
+        const paid = calculateMultiCurrencyTotals(b.paidInvoices, b.currency);
+        return [
+          b.name,
+          owner?.name || "Unnamed User",
+          owner?.email || b.email,
+          getCategoryLabel(b.businessCategory),
+          b.currency,
+          b.paymentsEnabled && b.paymentGateway !== "MANUAL" ? b.paymentGateway : "Manual Bank",
+          String(b.counts.leads),
+          String(b.counts.quotes),
+          String(b.counts.jobs),
+          String(b.counts.invoices),
+          formatAmount(paid.convertedTotal, b.currency),
+          formatDateShort(b.createdAt),
+        ];
+      });
+    }
+
+    const csv = [headers.map(csvCell).join(","), ...rows.map((r) => r.map(csvCell).join(","))].join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `settlevo-admin-${filters.tab}-page${pagination.page}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
+  const hasActiveFilters =
+    Boolean(filters.q) ||
+    filters.range !== "all" ||
+    filters.joinedOnly ||
+    filters.category !== "ALL" ||
+    filters.payment !== "ALL" ||
+    filters.sort !== "NEWEST" ||
+    filters.opFilter !== "ALL";
 
   return (
-    <div className="space-y-6">
-      {/* Data Scope Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] text-xs">
-        <div className="flex items-center gap-2 text-[var(--color-text-secondary)]">
-          <UserCheck className="w-4 h-4 text-[var(--color-primary)] shrink-0" />
-          <span>
-            {includeTests ? (
-              <>
-                Showing <strong>all {businesses.length} workspace rows</strong> (including unlinked test seeds).
-              </>
-            ) : (
-              <>
-                Showing <strong>{businesses.length} real registered accounts</strong>
-                {orphanTestCount > 0 ? ` (${orphanTestCount} automated test rows hidden)` : ""}.
-              </>
-            )}
-          </span>
-        </div>
-
-        {orphanTestCount > 0 && (
-          <Link
-            href={includeTests ? "/admin" : "/admin?includeTests=1"}
-            className="font-semibold text-[var(--color-primary)] hover:underline"
-          >
-            {includeTests ? "Hide test/unlinked rows" : `Include ${orphanTestCount} test rows`}
-          </Link>
-        )}
-      </div>
-
-      {/* Primary KPI Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-[var(--color-surface)] border border-[var(--color-border)] rounded-2xl p-5 space-y-2 shadow-xs">
-          <div className="flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
-            <span>Businesses &amp; Users</span>
-            <Building2 className="w-4 h-4 text-[var(--color-primary)]" />
-          </div>
-          <p className="text-2xl font-bold text-[var(--color-text)]">
-            {filteredBusinesses.length}{" "}
-            <span className="text-sm font-medium text-[var(--color-text-muted)]">
-              {filteredBusinesses.length === 1 ? "business" : "businesses"}
+    <div className={`space-y-5 sm:space-y-6 transition-opacity ${isPending ? "opacity-75" : "opacity-100"}`}>
+      {/* Time & Date Window Controls */}
+      <section className="bg-[var(--color-surface)] border border-[var(--color-border)] rounded-2xl p-4 space-y-3 shadow-xs">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--color-text-secondary)] mr-1">
+              <Calendar className="w-3.5 h-3.5 text-[var(--color-success)]" />
+              <span>Period:</span>
             </span>
-          </p>
-          <p className="text-xs text-[var(--color-text-secondary)]">
-            {metrics.totalUsers} registered {metrics.totalUsers === 1 ? "user" : "users"} ·{" "}
-            {metrics.onlineCheckoutCount} online gateway
-          </p>
-        </div>
-
-        <div className="bg-[var(--color-surface)] border border-[var(--color-border)] rounded-2xl p-5 space-y-2 shadow-xs">
-          <div className="flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
-            <span>Paid Money Volume</span>
-            <Wallet className="w-4 h-4 text-emerald-600" />
-          </div>
-          <p className="text-2xl font-bold text-[var(--color-text)]">
-            {formatAmount(metrics.paidInNgn.convertedTotal, "NGN")}
-          </p>
-          <p className="text-xs text-[var(--color-text-secondary)]">
-            ≈ {formatAmount(metrics.paidInUsd.convertedTotal, "USD")} across{" "}
-            {metrics.paidInvoiceCount} paid{" "}
-            {metrics.paidInvoiceCount === 1 ? "invoice" : "invoices"}
-          </p>
-        </div>
-
-        <div className="bg-[var(--color-surface)] border border-[var(--color-border)] rounded-2xl p-5 space-y-2 shadow-xs">
-          <div className="flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
-            <span>Pending / Unpaid</span>
-            <TrendingUp className="w-4 h-4 text-amber-600" />
-          </div>
-          <p className="text-2xl font-bold text-[var(--color-text)]">
-            {formatAmount(metrics.unpaidInNgn.convertedTotal, "NGN")}
-          </p>
-          <p className="text-xs text-[var(--color-text-secondary)]">
-            ≈ {formatAmount(metrics.unpaidInUsd.convertedTotal, "USD")} across{" "}
-            {metrics.unpaidInvoiceCount} open{" "}
-            {metrics.unpaidInvoiceCount === 1 ? "invoice" : "invoices"}
-          </p>
-        </div>
-
-        <div className="bg-[var(--color-surface)] border border-[var(--color-border)] rounded-2xl p-5 space-y-2 shadow-xs">
-          <div className="flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
-            <span>Operations Volume</span>
-            <Receipt className="w-4 h-4 text-[var(--color-primary)]" />
-          </div>
-          <p className="text-2xl font-bold text-[var(--color-text)]">
-            {metrics.totalInvoices}{" "}
-            <span className="text-sm font-medium text-[var(--color-text-muted)]">invoices</span>
-          </p>
-          <p className="text-xs text-[var(--color-text-secondary)]">
-            {metrics.totalLeads} req · {metrics.totalQuotes} quotes · {metrics.totalJobs} work items
-          </p>
-        </div>
-      </div>
-
-      {/* Native Currency & Category Mix */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className="bg-[var(--color-surface)] border border-[var(--color-border)] rounded-2xl p-5 space-y-3 shadow-xs">
-          <div className="flex items-center gap-2">
-            <CreditCard className="w-4 h-4 text-[var(--color-primary)]" />
-            <h2 className="text-sm font-bold text-[var(--color-text)]">
-              Paid Volume by Exact Ledger Currency
-            </h2>
-          </div>
-          {metrics.paidInUsd.currencies.length === 0 ? (
-            <p className="text-xs text-[var(--color-text-muted)]">
-              No paid invoices in the current filter yet.
-            </p>
-          ) : (
-            <div className="flex flex-wrap gap-2">
-              {metrics.paidInUsd.currencies.map((code) => (
-                <div
-                  key={code}
-                  className="px-3 py-2 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-muted)]"
+            {DATE_PRESETS.map((preset) => {
+              const active = filters.range === preset.key || (preset.key === "custom" && showCustomDates);
+              return (
+                <button
+                  key={preset.key}
+                  type="button"
+                  onClick={() => {
+                    if (preset.key === "custom") {
+                      setShowCustomDates(true);
+                    } else {
+                      setShowCustomDates(false);
+                      navigateWithParams({ range: preset.key, from: "", to: "", page: 1 });
+                    }
+                  }}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                    active
+                      ? "bg-[var(--color-primary)] text-white shadow-2xs"
+                      : "bg-[var(--color-surface-muted)] text-[var(--color-text-secondary)] hover:text-[var(--color-text)]"
+                  }`}
                 >
-                  <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
-                    {code}
-                  </p>
-                  <p className="text-sm font-bold text-[var(--color-text)]">
-                    {formatAmount(metrics.paidInUsd.byCurrency[code] ?? 0, code)}
-                  </p>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-
-        <div className="bg-[var(--color-surface)] border border-[var(--color-border)] rounded-2xl p-5 space-y-3 shadow-xs">
-          <div className="flex items-center gap-2">
-            <Briefcase className="w-4 h-4 text-[var(--color-primary)]" />
-            <h2 className="text-sm font-bold text-[var(--color-text)]">
-              Business Category Breakdown
-            </h2>
+                  {preset.label}
+                </button>
+              );
+            })}
           </div>
-          <div className="flex flex-wrap gap-2">
-            {(["CUSTOM_ORDERS", "FREELANCE", "TRADES", "GENERAL"] as BusinessCategory[]).map(
-              (cat) => (
-                <div
-                  key={cat}
-                  className="px-3 py-2 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-muted)] flex items-center gap-2"
-                >
-                  <span className="text-xs font-medium text-[var(--color-text-secondary)]">
-                    {getCategoryLabel(cat)}
-                  </span>
-                  <span className="px-2 py-0.5 rounded-full bg-[var(--color-primary-subtle)] text-[var(--color-primary)] text-xs font-bold">
-                    {metrics.categoryCounts.get(cat) ?? 0}
-                  </span>
-                </div>
-              )
-            )}
-          </div>
-        </div>
-      </div>
 
-      {/* Standard Search, Filter, & Tab Controls */}
-      <div className="bg-[var(--color-surface)] border border-[var(--color-border)] rounded-2xl p-4 sm:p-5 space-y-4 shadow-xs">
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
-          <div className="md:col-span-5 relative">
-            <Search className="w-4 h-4 text-[var(--color-text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="search"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search user name, business, email, slug, or operation..."
-              aria-label="Search platform users, businesses, and operations"
-              className="w-full h-10 pl-10 pr-8 text-xs sm:text-sm rounded-xl border border-[var(--color-border)] bg-[var(--color-bg)] text-[var(--color-text)] placeholder:text-[var(--color-text-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)]/30"
-            />
-            {searchQuery && (
+          <div className="flex flex-wrap items-center gap-2">
+            {filters.range !== "all" && (
               <button
                 type="button"
-                onClick={() => setSearchQuery("")}
-                aria-label="Clear search"
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[var(--color-text-muted)] hover:text-[var(--color-text)] cursor-pointer"
+                onClick={() => navigateWithParams({ joinedOnly: !filters.joinedOnly, page: 1 })}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
+                  filters.joinedOnly
+                    ? "border-[var(--color-primary)] bg-[var(--color-primary-subtle)] text-[var(--color-success)]"
+                    : "border-[var(--color-border)] bg-[var(--color-bg)] text-[var(--color-text-secondary)] hover:text-[var(--color-text)]"
+                }`}
               >
-                <X className="w-3.5 h-3.5" />
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                <span>Only accounts joined in period</span>
               </button>
             )}
+
+            <button
+              type="button"
+              onClick={handleExportCsv}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-muted)] hover:bg-[var(--color-border)]/40 text-xs font-semibold text-[var(--color-text)] transition-colors cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Export CSV</span>
+            </button>
+          </div>
+        </div>
+
+        {showCustomDates && (
+          <div className="flex flex-wrap items-end gap-3 pt-2 border-t border-[var(--color-border)] text-xs">
+            <div>
+              <label className="block text-[11px] font-semibold uppercase text-[var(--color-text-muted)] mb-1">
+                From Date
+              </label>
+              <input
+                type="date"
+                value={customFrom}
+                onChange={(e) => setCustomFrom(e.target.value)}
+                className="h-9 px-2.5 rounded-xl border border-[var(--color-border)] bg-[var(--color-bg)] text-[var(--color-text)]"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold uppercase text-[var(--color-text-muted)] mb-1">
+                To Date
+              </label>
+              <input
+                type="date"
+                value={customTo}
+                onChange={(e) => setCustomTo(e.target.value)}
+                className="h-9 px-2.5 rounded-xl border border-[var(--color-border)] bg-[var(--color-bg)] text-[var(--color-text)]"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                navigateWithParams({
+                  range: "custom",
+                  from: customFrom,
+                  to: customTo,
+                  page: 1,
+                })
+              }
+              className="h-9 px-4 rounded-xl bg-[var(--color-primary)] hover:bg-[var(--color-primary-hover)] text-white font-semibold cursor-pointer"
+            >
+              Apply Range
+            </button>
+          </div>
+        )}
+      </section>
+
+      {/* Primary KPI Grid */}
+      <section className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <div className="bg-[var(--color-surface)] border border-[var(--color-border)] rounded-2xl p-4 sm:p-5 space-y-1.5 shadow-xs">
+          <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
+            <span className="truncate">Workspaces &amp; Users</span>
+            <Building2 className="w-4 h-4 text-[var(--color-success)] shrink-0" />
+          </div>
+          <p className="text-xl sm:text-2xl font-bold text-[var(--color-text)] font-mono">
+            {metrics.totalBusinesses.toLocaleString()}{" "}
+            <span className="text-xs sm:text-sm font-sans font-medium text-[var(--color-text-muted)]">
+              biz
+            </span>
+          </p>
+          <p className="text-[11px] sm:text-xs text-[var(--color-text-secondary)]">
+            {metrics.totalUsers.toLocaleString()} users ·{" "}
+            <strong className="text-[var(--color-text)]">{metrics.newSignupsInWindow}</strong> new ({filters.rangeLabel})
+          </p>
+        </div>
+
+        <div className="bg-[var(--color-surface)] border border-[var(--color-border)] rounded-2xl p-4 sm:p-5 space-y-1.5 shadow-xs">
+          <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
+            <span className="truncate">Money Made</span>
+            <Wallet className="w-4 h-4 text-emerald-500 shrink-0" />
+          </div>
+          <p className="text-lg sm:text-2xl font-bold text-[var(--color-success)] font-mono truncate">
+            {formatAmount(metrics.paidTotalNgn, "NGN")}
+          </p>
+          <p className="text-[11px] sm:text-xs text-[var(--color-text-secondary)] truncate">
+            ≈ {formatAmount(metrics.paidTotalUsd, "USD")} · {metrics.paidCount} paid
+          </p>
+        </div>
+
+        <div className="bg-[var(--color-surface)] border border-[var(--color-border)] rounded-2xl p-4 sm:p-5 space-y-1.5 shadow-xs">
+          <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
+            <span className="truncate">Pending / Unpaid</span>
+            <TrendingUp className="w-4 h-4 text-amber-500 shrink-0" />
+          </div>
+          <p className="text-lg sm:text-2xl font-bold text-[var(--color-text)] font-mono truncate">
+            {formatAmount(metrics.unpaidTotalNgn, "NGN")}
+          </p>
+          <p className="text-[11px] sm:text-xs text-[var(--color-text-secondary)] truncate">
+            ≈ {formatAmount(metrics.unpaidTotalUsd, "USD")} · {metrics.unpaidCount} open
+          </p>
+        </div>
+
+        <div className="bg-[var(--color-surface)] border border-[var(--color-border)] rounded-2xl p-4 sm:p-5 space-y-1.5 shadow-xs">
+          <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
+            <span className="truncate">Operations</span>
+            <Receipt className="w-4 h-4 text-[var(--color-success)] shrink-0" />
+          </div>
+          <p className="text-xl sm:text-2xl font-bold text-[var(--color-text)] font-mono">
+            {metrics.funnel.invoices.toLocaleString()}{" "}
+            <span className="text-xs sm:text-sm font-sans font-medium text-[var(--color-text-muted)]">
+              invoices
+            </span>
+          </p>
+          <p className="text-[11px] sm:text-xs text-[var(--color-text-secondary)] truncate">
+            {metrics.funnel.leads} req · {metrics.funnel.quotes} quotes · {metrics.funnel.jobs} work
+          </p>
+        </div>
+      </section>
+
+      {/* Currency Strip (only when non-empty) */}
+      {metrics.paidCurrencies.length > 0 && (
+        <section className="bg-[var(--color-surface)] border border-[var(--color-border)] rounded-2xl p-4 shadow-xs flex flex-wrap items-center gap-3">
+          <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--color-text-secondary)]">
+            <CreditCard className="w-4 h-4 text-[var(--color-success)]" />
+            <span>Exact Paid Ledger:</span>
+          </span>
+          {metrics.paidCurrencies.map((item) => (
+            <span
+              key={item.code}
+              className="px-3 py-1 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-muted)] text-xs font-mono font-bold text-[var(--color-text)]"
+            >
+              {item.code}: {formatAmount(item.amount, item.code)}
+            </span>
+          ))}
+        </section>
+      )}
+
+      {/* Visual Charts & Funnel */}
+      <AdminAnalyticsCharts
+        trend={trend}
+        rangeLabel={filters.rangeLabel}
+        funnel={metrics.funnel}
+        categories={metrics.categories}
+        setupReadiness={{
+          totalBusinesses: metrics.totalBusinesses,
+          paymentReadyCount: metrics.paymentReadyCount,
+          onlineGatewayCount: metrics.onlineGatewayCount,
+          activeOperatingCount: metrics.activeOperatingCount,
+        }}
+      />
+
+      {/* Search, Filter & Directory Tabs */}
+      <section className="bg-[var(--color-surface)] border border-[var(--color-border)] rounded-2xl p-4 sm:p-5 space-y-4 shadow-xs">
+        <form onSubmit={handleSearchSubmit} className="grid grid-cols-1 md:grid-cols-12 gap-2.5">
+          <div className="md:col-span-5 relative flex gap-2">
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 text-[var(--color-text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                placeholder="Search user name, business, email, slug, or action..."
+                aria-label="Search platform users, businesses, and operations"
+                className="w-full h-10 pl-10 pr-8 text-xs sm:text-sm rounded-xl border border-[var(--color-border)] bg-[var(--color-bg)] text-[var(--color-text)] placeholder:text-[var(--color-text-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--color-border-focus)]/30"
+              />
+              {searchInput && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchInput("");
+                    if (filters.q) navigateWithParams({ q: "", page: 1 });
+                  }}
+                  aria-label="Clear search"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[var(--color-text-muted)] hover:text-[var(--color-text)] cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+            <button
+              type="submit"
+              className="h-10 px-4 rounded-xl bg-[var(--color-primary)] hover:bg-[var(--color-primary-hover)] text-white text-xs font-semibold shrink-0 cursor-pointer"
+            >
+              Search
+            </button>
           </div>
 
           <div className="md:col-span-2">
             <select
-              value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value)}
-              aria-label="Filter by category"
+              value={filters.category}
+              onChange={(e) => navigateWithParams({ category: e.target.value, page: 1 })}
+              aria-label="Filter by business category"
               className="w-full h-10 px-3 text-xs rounded-xl border border-[var(--color-border)] bg-[var(--color-bg)] text-[var(--color-text)]"
             >
               <option value="ALL">All Categories</option>
@@ -482,103 +593,136 @@ export function AdminDashboardClient({
 
           <div className="md:col-span-3">
             <select
-              value={paymentFilter}
-              onChange={(e) => setPaymentFilter(e.target.value as PaymentFilter)}
-              aria-label="Filter by payment activity"
+              value={filters.payment}
+              onChange={(e) =>
+                navigateWithParams({ payment: e.target.value as PaymentFilter, page: 1 })
+              }
+              aria-label="Filter by payment setup"
               className="w-full h-10 px-3 text-xs rounded-xl border border-[var(--color-border)] bg-[var(--color-bg)] text-[var(--color-text)]"
             >
-              <option value="ALL">All Payment Modes</option>
+              <option value="ALL">All Payment Status</option>
               <option value="PAID_ONLY">Has Paid Volume (&gt;0)</option>
               <option value="ONLINE_ONLY">Online Checkout Enabled</option>
-              <option value="MANUAL_ONLY">Manual Bank Transfer</option>
+              <option value="MANUAL_ONLY">Manual Bank Only</option>
+              <option value="NEEDS_SETUP">Needs Payment Setup</option>
             </select>
           </div>
 
           <div className="md:col-span-2">
             <select
-              value={sortMode}
-              onChange={(e) => setSortMode(e.target.value as SortMode)}
-              aria-label="Sort results"
+              value={filters.sort}
+              onChange={(e) =>
+                navigateWithParams({ sort: e.target.value as SortMode, page: 1 })
+              }
+              aria-label="Sort businesses"
               className="w-full h-10 px-3 text-xs rounded-xl border border-[var(--color-border)] bg-[var(--color-bg)] text-[var(--color-text)]"
             >
-              <option value="NEWEST">Newest Joined</option>
-              <option value="HIGHEST_PAID">Highest Paid Volume</option>
-              <option value="MOST_ACTIVITY">Most Operations</option>
+              <option value="NEWEST">Newest First</option>
+              <option value="HIGHEST_PAID">Highest Paid</option>
+              <option value="MOST_ACTIVITY">Most Active</option>
               <option value="NAME_ASC">Name (A–Z)</option>
             </select>
           </div>
-        </div>
+        </form>
 
-        {/* Navigation Tabs + Reset */}
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-1 border-t border-[var(--color-border)]">
+        {/* Directory Tabs + Reset */}
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[var(--color-border)]">
           <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
-              onClick={() => setActiveTab("businesses")}
+              onClick={() => navigateWithParams({ tab: "businesses", page: 1 })}
               className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
-                activeTab === "businesses"
+                filters.tab === "businesses"
                   ? "bg-[var(--color-primary)] text-white"
                   : "bg-[var(--color-surface-muted)] text-[var(--color-text-secondary)] hover:text-[var(--color-text)]"
               }`}
             >
               <Building2 className="w-3.5 h-3.5" />
-              <span>Businesses &amp; Revenue ({filteredBusinesses.length})</span>
+              <span>Businesses ({metrics.totalBusinesses})</span>
             </button>
 
             <button
               type="button"
-              onClick={() => setActiveTab("users")}
+              onClick={() => navigateWithParams({ tab: "users", page: 1 })}
               className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
-                activeTab === "users"
+                filters.tab === "users"
                   ? "bg-[var(--color-primary)] text-white"
                   : "bg-[var(--color-surface-muted)] text-[var(--color-text-secondary)] hover:text-[var(--color-text)]"
               }`}
             >
               <Users className="w-3.5 h-3.5" />
-              <span>Registered Users ({userRows.length})</span>
+              <span>Users ({metrics.totalUsers})</span>
             </button>
 
             <button
               type="button"
-              onClick={() => setActiveTab("operations")}
+              onClick={() => navigateWithParams({ tab: "operations", page: 1 })}
               className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
-                activeTab === "operations"
+                filters.tab === "operations"
                   ? "bg-[var(--color-primary)] text-white"
                   : "bg-[var(--color-surface-muted)] text-[var(--color-text-secondary)] hover:text-[var(--color-text)]"
               }`}
             >
               <Activity className="w-3.5 h-3.5" />
-              <span>Operations Feed ({filteredActivities.length})</span>
+              <span>Operations</span>
             </button>
           </div>
 
-          {hasActiveFilter && (
-            <button
-              type="button"
-              onClick={() => {
-                setSearchQuery("");
-                setCategoryFilter("ALL");
-                setPaymentFilter("ALL");
-                setSortMode("NEWEST");
-              }}
-              className="text-xs font-semibold text-[var(--color-primary)] hover:underline cursor-pointer"
-            >
-              Reset filters
-            </button>
-          )}
+          <div className="flex items-center gap-3">
+            {filters.tab === "operations" && (
+              <div className="inline-flex rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-muted)] p-0.5 text-[11px]">
+                {(
+                  [
+                    { key: "ALL", label: "All" },
+                    { key: "PAID", label: "Payments" },
+                    { key: "FAILURES", label: "Alerts" },
+                  ] as Array<{ key: OperationFilter; label: string }>
+                ).map((item) => (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => navigateWithParams({ opFilter: item.key, page: 1 })}
+                    className={`px-2.5 py-1 rounded-lg font-semibold cursor-pointer ${
+                      filters.opFilter === item.key
+                        ? "bg-[var(--color-primary)] text-white"
+                        : "text-[var(--color-text-secondary)] hover:text-[var(--color-text)]"
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchInput("");
+                  setShowCustomDates(false);
+                  setCustomFrom("");
+                  setCustomTo("");
+                  startTransition(() => router.push("/admin"));
+                }}
+                className="text-xs font-semibold text-[var(--color-success)] hover:underline cursor-pointer"
+              >
+                Reset all
+              </button>
+            )}
+          </div>
         </div>
-      </div>
+      </section>
 
       {/* TAB 1: BUSINESSES & REVENUE */}
-      {activeTab === "businesses" && (
+      {filters.tab === "businesses" && (
         <div className="bg-[var(--color-surface)] border border-[var(--color-border)] rounded-2xl overflow-hidden shadow-xs">
-          {filteredBusinesses.length === 0 ? (
+          {businesses.length === 0 ? (
             <div className="p-8 text-center text-sm text-[var(--color-text-muted)]">
-              No businesses match your search or filter criteria.
+              No registered businesses match the selected filters.
             </div>
           ) : (
             <div className="divide-y divide-[var(--color-border)]">
-              {filteredBusinesses.map((biz) => {
+              {businesses.map((biz) => {
                 const bizPaid = calculateMultiCurrencyTotals(biz.paidInvoices, biz.currency);
                 const bizUnpaid = calculateMultiCurrencyTotals(biz.unpaidInvoices, biz.currency);
                 const owner = biz.users[0];
@@ -586,51 +730,66 @@ export function AdminDashboardClient({
                 const isExpanded = expandedBizId === biz.id;
 
                 return (
-                  <div key={biz.id} className="p-4 sm:px-5 sm:py-4 hover:bg-[var(--color-surface-muted)]/30 transition-colors">
+                  <div
+                    key={biz.id}
+                    className="p-4 sm:px-5 sm:py-4 hover:bg-[var(--color-surface-muted)]/30 transition-colors"
+                  >
                     <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-                      <div className="min-w-0 space-y-1">
+                      <div className="min-w-0 space-y-1.5">
                         <div className="flex flex-wrap items-center gap-2">
                           <p className="font-bold text-sm text-[var(--color-text)]">{biz.name}</p>
                           <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[var(--color-surface-muted)] border border-[var(--color-border)] text-[var(--color-text-secondary)]">
                             {getCategoryLabel(biz.businessCategory)}
                           </span>
-                          <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-[var(--color-primary-subtle)] text-[var(--color-primary)]">
+                          <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[var(--color-primary-subtle)] text-[var(--color-success)]">
                             {biz.currency} ·{" "}
                             {biz.paymentsEnabled && biz.paymentGateway !== "MANUAL"
                               ? biz.paymentGateway
-                              : "Manual Bank"}
+                              : "Bank Transfer"}
                           </span>
+                          {!biz.isPaymentReady && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[var(--color-warning-bg)] text-[var(--color-warning)]">
+                              <AlertTriangle className="w-3 h-3" />
+                              Needs Payment Setup
+                            </span>
+                          )}
                         </div>
 
-                        <p className="text-xs text-[var(--color-text-secondary)]">
+                        <p className="text-xs text-[var(--color-text-secondary)] break-words">
                           Owner:{" "}
                           <strong className="font-semibold text-[var(--color-text)]">
                             {owner?.name || "Unnamed User"}
                           </strong>{" "}
-                          ({owner?.email || biz.email}) ·{" "}
-                          <span className="font-mono text-[var(--color-text-muted)]">
-                            /enquiry/{biz.slug}
-                          </span>
+                          ({owner?.email || biz.email})
                         </p>
 
                         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[var(--color-text-muted)]">
                           <span className="inline-flex items-center gap-1">
                             <FileText className="w-3 h-3" />
-                            {biz.counts.leads} Requests · {biz.counts.quotes} Quotes ·{" "}
-                            {biz.counts.jobs} Work · {biz.counts.invoices} Invoices
+                            {biz.counts.leads} Req · {biz.counts.quotes} Quotes · {biz.counts.jobs} Work ·{" "}
+                            {biz.counts.invoices} Inv
                           </span>
                           <span>Joined {formatDateShort(biz.createdAt)}</span>
+                          <a
+                            href={`/enquiry/${biz.slug}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 font-mono text-[var(--color-success)] hover:underline"
+                          >
+                            <span>/enquiry/{biz.slug}</span>
+                            <ExternalLink className="w-3 h-3" />
+                          </a>
                         </div>
                       </div>
 
-                      <div className="flex flex-wrap sm:flex-nowrap items-center justify-between lg:justify-end gap-4 pt-2 lg:pt-0 border-t lg:border-t-0 border-[var(--color-border)]">
+                      <div className="flex flex-wrap sm:flex-nowrap items-center justify-between lg:justify-end gap-3 pt-2 lg:pt-0 border-t lg:border-t-0 border-[var(--color-border)] shrink-0">
                         <div className="text-left lg:text-right">
-                          <p className="text-sm font-bold text-emerald-700 dark:text-emerald-400">
+                          <p className="text-sm font-bold font-mono text-[var(--color-success)]">
                             {formatAmount(bizPaid.convertedTotal, biz.currency)} paid
                           </p>
                           <p className="text-[11px] text-[var(--color-text-muted)]">
                             {bizUnpaid.convertedTotal > 0
-                              ? `+${formatAmount(bizUnpaid.convertedTotal, biz.currency)} open`
+                              ? `${formatAmount(bizUnpaid.convertedTotal, biz.currency)} open`
                               : lastOp
                               ? `Last: ${formatEventLabel(lastOp.eventType)}`
                               : "No operations yet"}
@@ -640,9 +799,9 @@ export function AdminDashboardClient({
                         <button
                           type="button"
                           onClick={() => setExpandedBizId(isExpanded ? null : biz.id)}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-muted)] hover:bg-[var(--color-border)]/40 text-xs font-semibold text-[var(--color-text)] cursor-pointer shrink-0"
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-muted)] hover:bg-[var(--color-border)]/40 text-xs font-semibold text-[var(--color-text)] cursor-pointer shrink-0"
                         >
-                          <span>Operations ({biz.recentOperations.length})</span>
+                          <span>Activity ({biz.recentOperations.length})</span>
                           {isExpanded ? (
                             <ChevronUp className="w-3.5 h-3.5" />
                           ) : (
@@ -655,21 +814,27 @@ export function AdminDashboardClient({
                     {isExpanded && (
                       <div className="mt-3 pt-3 border-t border-[var(--color-border)] space-y-2">
                         <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-muted)]">
-                          Recent Operations for {biz.name}
+                          Latest Operations — {biz.name}
                         </p>
                         {biz.recentOperations.length === 0 ? (
                           <p className="text-xs text-[var(--color-text-muted)]">
-                            No recorded customer or payment operations yet.
+                            No operations recorded for this workspace in the active period.
                           </p>
                         ) : (
                           <ul className="space-y-1.5">
                             {biz.recentOperations.map((op) => (
                               <li
                                 key={op.id}
-                                className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 px-3 py-2 rounded-lg bg-[var(--color-bg)] border border-[var(--color-border)] text-xs"
+                                className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 px-3 py-2 rounded-xl bg-[var(--color-bg)] border border-[var(--color-border)] text-xs"
                               >
                                 <div className="min-w-0">
-                                  <span className="font-mono text-[11px] font-semibold text-[var(--color-primary)]">
+                                  <span
+                                    className={`font-mono text-[11px] font-semibold ${
+                                      op.status === "FAILURE"
+                                        ? "text-[var(--color-error)]"
+                                        : "text-[var(--color-success)]"
+                                    }`}
+                                  >
                                     {op.eventType}
                                   </span>{" "}
                                   <span className="text-[var(--color-text-secondary)]">
@@ -693,97 +858,111 @@ export function AdminDashboardClient({
         </div>
       )}
 
-      {/* TAB 2: REGISTERED USERS DIRECTORY */}
-      {activeTab === "users" && (
+      {/* TAB 2: REGISTERED USERS (Responsive Cards on Mobile + Crisp Table on Desktop) */}
+      {filters.tab === "users" && (
         <div className="bg-[var(--color-surface)] border border-[var(--color-border)] rounded-2xl overflow-hidden shadow-xs">
-          {userRows.length === 0 ? (
+          {users.length === 0 ? (
             <div className="p-8 text-center text-sm text-[var(--color-text-muted)]">
-              No registered users match your search criteria.
+              No registered users match the selected filters.
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="border-b border-[var(--color-border)] bg-[var(--color-surface-muted)]/60 text-[11px] font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
-                    <th className="py-3 px-5">User Name &amp; Email</th>
-                    <th className="py-3 px-4">Workspace / Business</th>
-                    <th className="py-3 px-4">Operations</th>
-                    <th className="py-3 px-4 text-right">Money Made</th>
-                    <th className="py-3 px-5 text-right">Joined</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--color-border)] text-sm">
-                  {userRows.map(({ user, business }) => {
-                    const bizPaid = calculateMultiCurrencyTotals(
-                      business.paidInvoices,
-                      business.currency
-                    );
-                    const lastOp = business.recentOperations[0];
-                    const opTotal =
-                      business.counts.leads +
-                      business.counts.quotes +
-                      business.counts.jobs +
-                      business.counts.invoices;
+            <>
+              {/* Mobile card list */}
+              <div className="md:hidden divide-y divide-[var(--color-border)]">
+                {users.map((u) => (
+                  <div key={u.id} className="p-4 space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="font-bold text-sm text-[var(--color-text)] truncate">
+                          {u.name || "Unnamed User"}
+                        </p>
+                        <p className="text-xs text-[var(--color-text-muted)] break-all">{u.email}</p>
+                      </div>
+                      <span className="text-xs font-mono font-bold text-[var(--color-success)] shrink-0">
+                        {formatAmount(u.paidTotal, u.currency)}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--color-text-secondary)]">
+                      <span>
+                        {u.businessName} · {getCategoryLabel(u.businessCategory)}
+                      </span>
+                      <span className="text-[11px] text-[var(--color-text-muted)]">
+                        {u.opsCount} ops · Joined {formatDateShort(u.createdAt)}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
 
-                    return (
+              {/* Desktop table */}
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-[var(--color-border)] bg-[var(--color-surface-muted)]/60 text-[11px] font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
+                      <th className="py-3 px-5">User Name &amp; Email</th>
+                      <th className="py-3 px-4">Workspace</th>
+                      <th className="py-3 px-4">Operations</th>
+                      <th className="py-3 px-4 text-right">Money Made</th>
+                      <th className="py-3 px-5 text-right">Joined</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--color-border)] text-sm">
+                    {users.map((u) => (
                       <tr
-                        key={user.id}
+                        key={u.id}
                         className="hover:bg-[var(--color-surface-muted)]/40 transition-colors"
                       >
                         <td className="py-3.5 px-5">
                           <p className="font-semibold text-[var(--color-text)]">
-                            {user.name || "Unnamed User"}
+                            {u.name || "Unnamed User"}
                           </p>
-                          <p className="text-xs text-[var(--color-text-muted)]">{user.email}</p>
+                          <p className="text-xs text-[var(--color-text-muted)]">{u.email}</p>
                         </td>
                         <td className="py-3.5 px-4">
                           <p className="font-medium text-xs text-[var(--color-text)]">
-                            {business.name}
+                            {u.businessName}
                           </p>
                           <p className="text-[11px] text-[var(--color-text-muted)]">
-                            {getCategoryLabel(business.businessCategory)} · {business.currency}
+                            {getCategoryLabel(u.businessCategory)} · {u.currency}
                           </p>
                         </td>
                         <td className="py-3.5 px-4 text-xs text-[var(--color-text-secondary)]">
-                          <p className="font-medium">{opTotal} pipeline actions</p>
-                          <p className="text-[11px] text-[var(--color-text-muted)] truncate max-w-[220px]">
-                            {lastOp ? formatEventLabel(lastOp.eventType) : "Signed up only"}
-                          </p>
+                          {u.opsCount} pipeline actions
                         </td>
-                        <td className="py-3.5 px-4 text-right">
-                          <p className="font-bold text-emerald-700 dark:text-emerald-400">
-                            {formatAmount(bizPaid.convertedTotal, business.currency)}
+                        <td className="py-3.5 px-4 text-right font-mono">
+                          <p className="font-bold text-[var(--color-success)]">
+                            {formatAmount(u.paidTotal, u.currency)}
                           </p>
-                          <p className="text-[11px] text-[var(--color-text-muted)]">
-                            {business.paidCount} paid inv
+                          <p className="text-[11px] font-sans text-[var(--color-text-muted)]">
+                            {u.paidCount} paid inv
                           </p>
                         </td>
                         <td className="py-3.5 px-5 text-right text-xs text-[var(--color-text-muted)] whitespace-nowrap">
-                          {formatDateShort(user.createdAt)}
+                          {formatDateShort(u.createdAt)}
                         </td>
                       </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
         </div>
       )}
 
-      {/* TAB 3: LIVE OPERATIONS FEED */}
-      {activeTab === "operations" && (
+      {/* TAB 3: OPERATIONS & ALERTS */}
+      {filters.tab === "operations" && (
         <div className="bg-[var(--color-surface)] border border-[var(--color-border)] rounded-2xl overflow-hidden shadow-xs">
-          {filteredActivities.length === 0 ? (
+          {activities.length === 0 ? (
             <div className="p-8 text-center text-sm text-[var(--color-text-muted)]">
-              No operations match your current search/filter.
+              No operations found in the selected time window or filter.
             </div>
           ) : (
             <ul className="divide-y divide-[var(--color-border)]">
-              {filteredActivities.map((item) => (
+              {activities.map((item) => (
                 <li
                   key={item.id}
-                  className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 hover:bg-[var(--color-surface-muted)]/30"
+                  className="px-4 sm:px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 hover:bg-[var(--color-surface-muted)]/30"
                 >
                   <div className="min-w-0 space-y-0.5">
                     <div className="flex flex-wrap items-center gap-2">
@@ -793,7 +972,13 @@ export function AdminDashboardClient({
                       <span className="text-[11px] text-[var(--color-text-muted)]">
                         ({item.ownerName})
                       </span>
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-[var(--color-primary-subtle)] text-[var(--color-primary)]">
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold ${
+                          item.status === "FAILURE"
+                            ? "bg-[var(--color-error-bg)] text-[var(--color-error)]"
+                            : "bg-[var(--color-primary-subtle)] text-[var(--color-success)]"
+                        }`}
+                      >
                         {item.eventType}
                       </span>
                     </div>
@@ -808,6 +993,47 @@ export function AdminDashboardClient({
               ))}
             </ul>
           )}
+        </div>
+      )}
+
+      {/* Scalable Pagination Bar */}
+      {pagination.totalItems > 0 && (
+        <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-4 py-3 rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] text-xs">
+          <span className="text-[var(--color-text-secondary)]">
+            Showing{" "}
+            <strong className="text-[var(--color-text)] font-mono">
+              {pagination.startItem}–{pagination.endItem}
+            </strong>{" "}
+            of{" "}
+            <strong className="text-[var(--color-text)] font-mono">
+              {pagination.totalItems.toLocaleString()}
+            </strong>{" "}
+            {filters.tab}
+          </span>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={pagination.page <= 1 || isPending}
+              onClick={() => navigateWithParams({ page: pagination.page - 1 })}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-muted)] hover:bg-[var(--color-border)]/40 font-semibold text-[var(--color-text)] disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+            >
+              <ChevronLeft className="w-3.5 h-3.5" />
+              <span>Prev</span>
+            </button>
+            <span className="font-mono font-semibold text-[var(--color-text-secondary)] px-1">
+              Page {pagination.page} / {pagination.totalPages}
+            </span>
+            <button
+              type="button"
+              disabled={pagination.page >= pagination.totalPages || isPending}
+              onClick={() => navigateWithParams({ page: pagination.page + 1 })}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-muted)] hover:bg-[var(--color-border)]/40 font-semibold text-[var(--color-text)] disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+            >
+              <span>Next</span>
+              <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
       )}
     </div>

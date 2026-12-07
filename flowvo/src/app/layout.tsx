@@ -14,14 +14,14 @@ export const metadata: Metadata = {
   },
   icons: {
     icon: [
-      { url: "/favicon.ico?v=6", sizes: "48x48 32x32 16x16", type: "image/x-icon" },
-      { url: "/icons/icon-192.png?v=6", sizes: "192x192", type: "image/png" },
-      { url: "/icons/icon-512.png?v=6", sizes: "512x512", type: "image/png" },
-      { url: "/settlevo-icon.svg?v=6", type: "image/svg+xml" },
+      { url: "/favicon.ico?v=7", sizes: "48x48 32x32 16x16", type: "image/x-icon" },
+      { url: "/icons/icon-192.png?v=7", sizes: "192x192", type: "image/png" },
+      { url: "/icons/icon-512.png?v=7", sizes: "512x512", type: "image/png" },
+      { url: "/settlevo-icon.svg?v=7", type: "image/svg+xml" },
     ],
-    shortcut: ["/favicon.ico?v=6"],
+    shortcut: ["/favicon.ico?v=7"],
     apple: [
-      { url: "/icons/apple-touch-icon.png?v=6", sizes: "180x180", type: "image/png" },
+      { url: "/icons/apple-touch-icon.png?v=7", sizes: "180x180", type: "image/png" },
     ],
   },
 };
@@ -48,11 +48,19 @@ const themeScript = `
   } catch (e) {}
 
   // Capture PWA install event from millisecond zero so it is never missed
-  window.addEventListener('beforeinstallprompt', function(e) {
-    e.preventDefault();
-    window.__settlevoDeferredInstallPrompt = e;
-    window.dispatchEvent(new CustomEvent('settlevo:pwa-installable'));
-  });
+  if (!window.__settlevoInstallListenersBound) {
+    window.__settlevoInstallListenersBound = true;
+    window.addEventListener('beforeinstallprompt', function(e) {
+      e.preventDefault();
+      window.__settlevoDeferredInstallPrompt = e;
+      window.dispatchEvent(new CustomEvent('settlevo:pwa-installable'));
+    });
+    window.addEventListener('appinstalled', function() {
+      window.__settlevoDeferredInstallPrompt = null;
+      try { localStorage.setItem('settlevo-pwa-installed', '1'); } catch (e) {}
+      window.dispatchEvent(new CustomEvent('settlevo:pwa-installed'));
+    });
+  }
 })();
 `.trim();
 
@@ -72,10 +80,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <meta name="theme-color" content="#0D5C4E" />
       </head>
       <body>
-        {/* Theme & install prompt bootstrapper (afterInteractive avoids React 19 JSX <script> errors on fallback renders) */}
+        {/* Theme & install prompt bootstrapper (runs before hydration so beforeinstallprompt is never missed) */}
         <Script
           id="settlevo-theme-anti-flash"
-          strategy="afterInteractive"
+          strategy="beforeInteractive"
           dangerouslySetInnerHTML={{ __html: themeScript }}
         />
         <PWARegister />

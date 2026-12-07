@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
 :root {
   /* Base surfaces */
@@ -133,19 +134,19 @@ body {
 
     /* Text */
     --color-text: #f0f2f8;
-    --color-text-secondary: #9aa3c2;
-    --color-text-muted: #5c6480;
+    --color-text-secondary: #b4bcd4;
+    --color-text-muted: #8e98b8;
     --color-text-on-primary: #ffffff;
 
     /* Border */
     --color-border: #2e3347;
     --color-border-strong: #4a5270;
-    --color-border-focus: #22d3aa;
+    --color-border-focus: #2dd4bf;
 
-    /* Primary — lighter teal for dark backgrounds */
-    --color-primary: #22d3aa;
-    --color-primary-hover: #2de3b8;
-    --color-primary-active: #1ab896;
+    /* Primary — WCAG-accessible deep emerald for dark surfaces (keeps white button labels crisp) */
+    --color-primary: #0f8c76;
+    --color-primary-hover: #14a68b;
+    --color-primary-active: #0b6b5a;
     --color-primary-subtle: #0d2e28;
 
     /* Settlevo locked logo tokens (dark surface) */
@@ -196,15 +197,15 @@ body {
   --color-surface-muted: #22263a;
   --color-surface-raised: #1f2235;
   --color-text: #f0f2f8;
-  --color-text-secondary: #9aa3c2;
-  --color-text-muted: #5c6480;
+  --color-text-secondary: #b4bcd4;
+  --color-text-muted: #8e98b8;
   --color-text-on-primary: #ffffff;
   --color-border: #2e3347;
   --color-border-strong: #4a5270;
-  --color-border-focus: #22d3aa;
-  --color-primary: #22d3aa;
-  --color-primary-hover: #2de3b8;
-  --color-primary-active: #1ab896;
+  --color-border-focus: #2dd4bf;
+  --color-primary: #0f8c76;
+  --color-primary-hover: #14a68b;
+  --color-primary-active: #0b6b5a;
   --color-primary-subtle: #0d2e28;
   --settlevo-chk-end: #A7F3D0;
   --settlevo-rim-opacity: 0.45;

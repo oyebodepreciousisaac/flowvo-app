@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, Eye, EyeOff, Lock, ShieldCheck } from "lucide-react";
 import { SettlevoLogo } from "@/components/brand/SettlevoLogo";
+import { ThemeToggle } from "@/components/layout/ThemeToggle";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 
@@ -41,7 +42,10 @@ export default function AdminLoginPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[var(--color-bg)] flex flex-col justify-center px-4 py-10">
+    <div className="min-h-screen bg-[var(--color-bg)] flex flex-col justify-center px-4 py-10 relative">
+      <div className="absolute top-4 right-4">
+        <ThemeToggle showLabel />
+      </div>
       <div className="w-full max-w-md mx-auto space-y-6">
         <div className="flex flex-col items-center text-center gap-3">
           <SettlevoLogo variant="full" size={34} />
