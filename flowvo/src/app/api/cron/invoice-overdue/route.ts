@@ -40,42 +40,58 @@ async function handleCron(request: NextRequest) {
         lt: now,
       },
     },
+    select: {
+      id: true,
+      businessId: true,
+      leadId: true,
+      quoteId: true,
+      jobId: true,
+      invoiceNumber: true,
+      dueDate: true,
+    },
+    orderBy: { dueDate: "asc" },
+    take: 250,
   });
 
-  let updatedCount = 0;
-  const updatedIds: string[] = [];
-
-  for (const invoice of overdueInvoices) {
-    await prisma.invoice.update({
-      where: { id: invoice.id },
-      data: {
-        status: "OVERDUE",
-      },
+  if (overdueInvoices.length === 0) {
+    return NextResponse.json({
+      ok: true,
+      processed: 0,
+      updatedCount: 0,
+      updatedIds: [],
     });
-
-    await prisma.activityLog.create({
-      data: {
-        businessId: invoice.businessId,
-        leadId: invoice.leadId,
-        quoteId: invoice.quoteId,
-        jobId: invoice.jobId,
-        invoiceId: invoice.id,
-        entityType: "invoice",
-        entityId: invoice.id,
-        eventType: "invoice.overdue",
-        status: "SUCCESS",
-        detail: `Invoice ${invoice.invoiceNumber} marked OVERDUE (past due date ${invoice.dueDate.toISOString().split("T")[0]})`,
-      },
-    });
-
-    updatedCount++;
-    updatedIds.push(invoice.id);
   }
+
+  const overdueIds = overdueInvoices.map((inv) => inv.id);
+  const updateRes = await prisma.invoice.updateMany({
+    where: {
+      id: { in: overdueIds },
+      status: "SENT",
+    },
+    data: {
+      status: "OVERDUE",
+    },
+  });
+
+  await prisma.activityLog.createMany({
+    data: overdueInvoices.map((invoice) => ({
+      businessId: invoice.businessId,
+      leadId: invoice.leadId,
+      quoteId: invoice.quoteId,
+      jobId: invoice.jobId,
+      invoiceId: invoice.id,
+      entityType: "invoice",
+      entityId: invoice.id,
+      eventType: "invoice.overdue",
+      status: "SUCCESS",
+      detail: `Invoice ${invoice.invoiceNumber} marked OVERDUE (past due date ${invoice.dueDate.toISOString().split("T")[0]})`,
+    })),
+  });
 
   return NextResponse.json({
     ok: true,
     processed: overdueInvoices.length,
-    updatedCount,
-    updatedIds,
+    updatedCount: updateRes.count,
+    updatedIds: overdueIds,
   });
 }

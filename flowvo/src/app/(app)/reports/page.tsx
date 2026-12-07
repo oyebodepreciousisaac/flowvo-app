@@ -33,10 +33,14 @@ export default async function ReportsPage() {
   const [leads, quotes, jobs, invoices] = await Promise.all([
     prisma.lead.findMany({
       where: { businessId },
+      orderBy: { createdAt: "desc" },
+      take: 5000,
       select: { id: true, serviceType: true, createdAt: true },
     }),
     prisma.quote.findMany({
       where: { businessId },
+      orderBy: { createdAt: "desc" },
+      take: 5000,
       select: {
         id: true,
         total: true,
@@ -49,11 +53,14 @@ export default async function ReportsPage() {
     }),
     prisma.job.findMany({
       where: { businessId },
+      orderBy: { createdAt: "desc" },
+      take: 5000,
       select: { id: true, status: true, completedAt: true, createdAt: true },
     }),
     prisma.invoice.findMany({
       where: { businessId },
       orderBy: { createdAt: "desc" },
+      take: 5000,
       select: {
         id: true,
         invoiceNumber: true,

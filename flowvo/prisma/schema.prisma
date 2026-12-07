@@ -49,6 +49,9 @@ model Business {
   invoices                Invoice[]
   reviewRequests          ReviewRequest[]
   activityLogs            ActivityLog[]
+
+  @@index([createdAt])
+  @@index([businessCategory, createdAt])
 }
 
 model User {
@@ -61,6 +64,9 @@ model User {
   sessions     Session[]
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
+
+  @@index([businessId, createdAt])
+  @@index([createdAt])
 }
 
 model Session {
@@ -70,6 +76,8 @@ model Session {
   expires      DateTime
   user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   createdAt    DateTime @default(now())
+
+  @@index([expires])
 }
 
 model PasswordResetToken {
@@ -106,6 +114,7 @@ model Lead {
   updatedAt    DateTime      @updatedAt
 
   @@index([businessId, status])
+  @@index([businessId, createdAt])
 }
 
 model Quote {
@@ -138,6 +147,8 @@ model Quote {
   updatedAt      DateTime      @updatedAt
 
   @@index([businessId, status, sentAt])
+  @@index([businessId, createdAt])
+  @@index([status, sentAt])
 }
 
 model Job {
@@ -165,6 +176,7 @@ model Job {
   updatedAt      DateTime        @updatedAt
 
   @@index([businessId, status, scheduledDate])
+  @@index([businessId, createdAt])
 }
 
 model Invoice {
@@ -205,6 +217,10 @@ model Invoice {
   updatedAt           DateTime        @updatedAt
 
   @@index([businessId, status, dueDate])
+  @@index([businessId, createdAt])
+  @@index([status, dueDate])
+  @@index([status, paidAt])
+  @@index([createdAt])
   @@index([paymentReference])
 }
 
@@ -226,6 +242,8 @@ model ReviewRequest {
   createdAt        DateTime  @default(now())
 
   @@index([businessId, status, sentAt])
+  @@index([businessId, createdAt])
+  @@index([status, sentAt])
 }
 
 model ActivityLog {
@@ -250,4 +268,6 @@ model ActivityLog {
   occurredAt            DateTime  @default(now())
 
   @@index([businessId, notificationDismissed, occurredAt])
+  @@index([occurredAt])
+  @@index([status, occurredAt])
 }

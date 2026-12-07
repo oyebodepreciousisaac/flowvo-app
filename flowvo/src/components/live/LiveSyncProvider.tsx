@@ -13,7 +13,7 @@ interface LiveSyncProviderProps {
 
 export function LiveSyncProvider({
   children,
-  pollIntervalMs = 15000,
+  pollIntervalMs = 45000,
 }: LiveSyncProviderProps) {
   const router = useRouter();
   const [isLive, setIsLive] = useState(true);
@@ -24,6 +24,7 @@ export function LiveSyncProvider({
   const lastFingerprintRef = useRef<string | null>(null);
   const isPollingRef = useRef(false);
   const lastFetchAtRef = useRef(0);
+  const backoffUntilRef = useRef(0);
   const dismissTimerRef = useRef<NodeJS.Timeout | null>(null);
 
   const showNotification = useCallback((message: string) => {
@@ -46,8 +47,9 @@ export function LiveSyncProvider({
   const performSync = useCallback(
     async (reason?: string, force = false) => {
       if (isPollingRef.current) return;
+      if (typeof navigator !== "undefined" && !navigator.onLine) return;
       const now = Date.now();
-      if (!force && now - lastFetchAtRef.current < 4000) {
+      if (!force && (now - lastFetchAtRef.current < 8000 || now < backoffUntilRef.current)) {
         return;
       }
 
@@ -57,7 +59,12 @@ export function LiveSyncProvider({
 
       try {
         const res = await fetch("/api/live/status", { cache: "no-store" });
+        if (res.status === 429 || res.status >= 500) {
+          backoffUntilRef.current = Date.now() + 90_000;
+          return;
+        }
         if (res.ok) {
+          backoffUntilRef.current = 0;
           const data = await res.json();
           setLastSyncTime(new Date());
           setIsLive(true);
@@ -133,20 +140,22 @@ export function LiveSyncProvider({
     };
   }, [performSync, router]);
 
-  // 2. Background polling and focus/visibility listeners
+  // 2. Background polling (staggered with jitter to avoid synchronized load spikes) and focus listeners
   useEffect(() => {
-    // Delay initial poll slightly so it never races initial SSR hydration DB queries
+    const initialJitter = 3000 + Math.floor(Math.random() * 3500);
+    const intervalJitter = Math.floor(Math.random() * 6000);
+
     const initialTimer = setTimeout(() => {
       if (typeof document === "undefined" || !document.hidden) {
         performSync();
       }
-    }, 1500);
+    }, initialJitter);
 
     const interval = setInterval(() => {
       if (typeof document !== "undefined" && !document.hidden) {
         performSync();
       }
-    }, pollIntervalMs);
+    }, pollIntervalMs + intervalJitter);
 
     const handleVisibilityChange = () => {
       if (!document.hidden) {

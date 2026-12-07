@@ -49,13 +49,17 @@ async function handleCron(request: NextRequest) {
       business: true,
       job: true,
     },
+    orderBy: { sentAt: "asc" },
+    take: 150,
   });
 
-  const eligibleReviews = potentialReviews.filter((review) => {
-    const delayDays = review.business.reviewReminderDelayDays ?? 4;
-    const cutoff = new Date(Date.now() - delayDays * 24 * 60 * 60 * 1000);
-    return review.sentAt && review.sentAt < cutoff;
-  });
+  const eligibleReviews = potentialReviews
+    .filter((review) => {
+      const delayDays = review.business.reviewReminderDelayDays ?? 4;
+      const cutoff = new Date(Date.now() - delayDays * 24 * 60 * 60 * 1000);
+      return review.sentAt && review.sentAt < cutoff;
+    })
+    .slice(0, 100);
 
   const origin = getCanonicalOrigin(request.nextUrl.origin);
   let sentCount = 0;

@@ -2,17 +2,21 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ArrowLeft, ShieldCheck } from "lucide-react";
+import { Prisma } from "@prisma/client";
 import { getCurrentSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getPlatformAdminSession, isPlatformAdminEmail } from "@/lib/platform-admin";
 import {
   ADMIN_PAGE_SIZES,
+  AUTOMATED_TEST_EMAIL_DOMAINS,
   buildPlatformTrendSeries,
   buildRealBusinessBaseWhere,
   clampPage,
   parseAdminDateRange,
+  type AdminTrendPoint,
+  type ParsedAdminDateRange,
 } from "@/lib/admin-telemetry";
-import { calculateMultiCurrencyTotals } from "@/lib/currency";
+import { calculateMultiCurrencyTotals, convertCurrency } from "@/lib/currency";
 import { SettlevoLogo } from "@/components/brand/SettlevoLogo";
 import { ThemeToggle } from "@/components/layout/ThemeToggle";
 import { AdminLogoutButton } from "./AdminLogoutButton";
@@ -85,6 +89,206 @@ function normalizeOpFilter(raw?: string): OperationFilter {
   return "ALL";
 }
 
+function buildSqlBusinessPredicate(params: {
+  categoryFilter: string;
+  paymentFilter: PaymentFilter;
+  joinedOnly: boolean;
+  dateRange: ParsedAdminDateRange;
+  searchQuery: string;
+}): Prisma.Sql {
+  const conditions: Prisma.Sql[] = [
+    Prisma.sql`EXISTS (SELECT 1 FROM "User" u WHERE u."businessId" = b."id")`,
+  ];
+
+  for (const domain of AUTOMATED_TEST_EMAIL_DOMAINS) {
+    conditions.push(Prisma.sql`LOWER(b."email") NOT LIKE ${`%${domain}`}`);
+  }
+
+  if (params.categoryFilter !== "ALL") {
+    conditions.push(Prisma.sql`b."businessCategory" = ${params.categoryFilter}`);
+  }
+
+  if (params.paymentFilter === "ONLINE_ONLY") {
+    conditions.push(Prisma.sql`b."paymentsEnabled" = true AND b."paymentGateway" <> 'MANUAL'`);
+  } else if (params.paymentFilter === "MANUAL_ONLY") {
+    conditions.push(Prisma.sql`(b."paymentsEnabled" = false OR b."paymentGateway" = 'MANUAL')`);
+  } else if (params.paymentFilter === "NEEDS_SETUP") {
+    conditions.push(
+      Prisma.sql`b."paymentsEnabled" = false AND b."bankAccountNumber" IS NULL AND b."paymentDetails" IS NULL AND b."paystackSubaccountCode" IS NULL`
+    );
+  } else if (params.paymentFilter === "PAID_ONLY") {
+    if (params.dateRange.startDate && params.dateRange.endDate) {
+      conditions.push(
+        Prisma.sql`EXISTS (SELECT 1 FROM "Invoice" ip WHERE ip."businessId" = b."id" AND ip."status" = 'PAID' AND ip."createdAt" >= ${params.dateRange.startDate} AND ip."createdAt" <= ${params.dateRange.endDate})`
+      );
+    } else {
+      conditions.push(
+        Prisma.sql`EXISTS (SELECT 1 FROM "Invoice" ip WHERE ip."businessId" = b."id" AND ip."status" = 'PAID')`
+      );
+    }
+  }
+
+  if (params.joinedOnly) {
+    if (params.dateRange.startDate) {
+      conditions.push(Prisma.sql`b."createdAt" >= ${params.dateRange.startDate}`);
+    }
+    if (params.dateRange.endDate) {
+      conditions.push(Prisma.sql`b."createdAt" <= ${params.dateRange.endDate}`);
+    }
+  }
+
+  if (params.searchQuery) {
+    const likePattern = `%${params.searchQuery}%`;
+    conditions.push(
+      Prisma.sql`(
+        b."name" ILIKE ${likePattern}
+        OR b."email" ILIKE ${likePattern}
+        OR b."slug" ILIKE ${likePattern}
+        OR EXISTS (
+          SELECT 1 FROM "User" us
+          WHERE us."businessId" = b."id"
+            AND (COALESCE(us."name", '') ILIKE ${likePattern} OR us."email" ILIKE ${likePattern})
+        )
+      )`
+    );
+  }
+
+  return Prisma.join(conditions, " AND ");
+}
+
+async function queryDbTrendSeries(params: {
+  sqlBusinessWhere: Prisma.Sql;
+  dateRange: ParsedAdminDateRange;
+}): Promise<AdminTrendPoint[]> {
+  const { sqlBusinessWhere, dateRange } = params;
+  const startBound = dateRange.startDate ?? new Date(Date.now() - 365 * 86_400_000);
+  const endBound = dateRange.endDate ?? new Date();
+
+  const truncGranularity =
+    dateRange.bucketUnit === "hour3"
+      ? "hour"
+      : dateRange.bucketUnit === "day"
+      ? "day"
+      : dateRange.bucketUnit === "week"
+      ? "week"
+      : "month";
+
+  const [signupBuckets, createdInvBuckets, paidInvBuckets] = await Promise.all([
+    prisma.$queryRaw<Array<{ bucket: Date; cnt: bigint | number }>>`
+      SELECT date_trunc(${truncGranularity}, b."createdAt" AT TIME ZONE 'UTC') AS "bucket",
+             COUNT(*) AS "cnt"
+      FROM "Business" b
+      WHERE ${sqlBusinessWhere}
+        AND b."createdAt" >= ${startBound}
+        AND b."createdAt" <= ${endBound}
+      GROUP BY 1
+      ORDER BY 1 ASC
+    `,
+    prisma.$queryRaw<Array<{ bucket: Date; cnt: bigint | number }>>`
+      SELECT date_trunc(${truncGranularity}, i."createdAt" AT TIME ZONE 'UTC') AS "bucket",
+             COUNT(*) AS "cnt"
+      FROM "Invoice" i
+      INNER JOIN "Business" b ON b."id" = i."businessId"
+      WHERE ${sqlBusinessWhere}
+        AND i."createdAt" >= ${startBound}
+        AND i."createdAt" <= ${endBound}
+      GROUP BY 1
+      ORDER BY 1 ASC
+    `,
+    prisma.$queryRaw<
+      Array<{ bucket: Date; currency: string; totalSum: bigint | number; cnt: bigint | number }>
+    >`
+      SELECT date_trunc(${truncGranularity}, COALESCE(i."paidAt", i."createdAt") AT TIME ZONE 'UTC') AS "bucket",
+             i."currency" AS "currency",
+             COALESCE(SUM(i."total"), 0) AS "totalSum",
+             COUNT(*) AS "cnt"
+      FROM "Invoice" i
+      INNER JOIN "Business" b ON b."id" = i."businessId"
+      WHERE ${sqlBusinessWhere}
+        AND i."status" = 'PAID'
+        AND i."createdAt" >= ${startBound}
+        AND i."createdAt" <= ${endBound}
+      GROUP BY 1, 2
+      ORDER BY 1 ASC
+    `,
+  ]);
+
+  // Expand tiny DB aggregate counts into aligned zero-filled calendar/hourly series
+  const baseSeries = buildPlatformTrendSeries({
+    businessDates: [],
+    invoiceRows: [],
+    dateRange,
+    targetCurrency: "NGN",
+  });
+
+  if (dateRange.bucketUnit === "hour3") {
+    for (const row of signupBuckets) {
+      const hr = new Date(row.bucket).getUTCHours();
+      const idx = Math.min(7, Math.floor(hr / 3));
+      if (baseSeries[idx]) baseSeries[idx].signupsCount += Number(row.cnt);
+    }
+    for (const row of createdInvBuckets) {
+      const hr = new Date(row.bucket).getUTCHours();
+      const idx = Math.min(7, Math.floor(hr / 3));
+      if (baseSeries[idx]) baseSeries[idx].invoicesCreatedCount += Number(row.cnt);
+    }
+    for (const row of paidInvBuckets) {
+      const hr = new Date(row.bucket).getUTCHours();
+      const idx = Math.min(7, Math.floor(hr / 3));
+      if (baseSeries[idx]) {
+        baseSeries[idx].paidInvoicesCount += Number(row.cnt);
+        baseSeries[idx].paidAmount += convertCurrency(Number(row.totalSum), row.currency, "NGN");
+      }
+    }
+    return baseSeries;
+  }
+
+  const bucketKeyFor = (d: Date): string => {
+    const utc = new Date(d);
+    if (dateRange.bucketUnit === "month") {
+      return `${utc.getUTCFullYear()}-${String(utc.getUTCMonth() + 1).padStart(2, "0")}`;
+    }
+    const ymd = `${utc.getUTCFullYear()}-${String(utc.getUTCMonth() + 1).padStart(2, "0")}-${String(
+      utc.getUTCDate()
+    ).padStart(2, "0")}`;
+    return dateRange.bucketUnit === "week" ? `w-${ymd}` : ymd;
+  };
+
+  const seriesMap = new Map(baseSeries.map((pt) => [pt.key, pt]));
+
+  const matchNearestBucket = (d: Date): AdminTrendPoint | undefined => {
+    const exact = seriesMap.get(bucketKeyFor(d));
+    if (exact) return exact;
+    if (dateRange.bucketUnit === "week") {
+      // Find bucket whose UTC week contains this truncated timestamp
+      const ts = new Date(d).getTime();
+      for (const pt of baseSeries) {
+        const ptStart = new Date(`${pt.key.slice(2)}T00:00:00.000Z`).getTime();
+        if (ts >= ptStart && ts < ptStart + 7 * 86_400_000) return pt;
+      }
+    }
+    return undefined;
+  };
+
+  for (const row of signupBuckets) {
+    const target = matchNearestBucket(row.bucket);
+    if (target) target.signupsCount += Number(row.cnt);
+  }
+  for (const row of createdInvBuckets) {
+    const target = matchNearestBucket(row.bucket);
+    if (target) target.invoicesCreatedCount += Number(row.cnt);
+  }
+  for (const row of paidInvBuckets) {
+    const target = matchNearestBucket(row.bucket);
+    if (target) {
+      target.paidInvoicesCount += Number(row.cnt);
+      target.paidAmount += convertCurrency(Number(row.totalSum), row.currency, "NGN");
+    }
+  }
+
+  return baseSeries;
+}
+
 export default async function PlatformAdminPage({
   searchParams,
 }: {
@@ -130,7 +334,7 @@ export default async function PlatformAdminPage({
         }
       : undefined;
 
-  const filteredBusinessWhere = {
+  const effectiveBusinessWhere: Prisma.BusinessWhereInput = {
     ...baseRealWhere,
     ...(categoryFilter !== "ALL" ? { businessCategory: categoryFilter } : {}),
     ...(paymentFilter === "ONLINE_ONLY"
@@ -144,20 +348,29 @@ export default async function PlatformAdminPage({
           paymentDetails: null,
           paystackSubaccountCode: null,
         }
+      : paymentFilter === "PAID_ONLY"
+      ? {
+          invoices: {
+            some: {
+              status: "PAID",
+              ...(createdRangeFilter ? { createdAt: createdRangeFilter } : {}),
+            },
+          },
+        }
       : {}),
     ...(joinedOnly && createdRangeFilter ? { createdAt: createdRangeFilter } : {}),
     ...(searchQuery
       ? {
           OR: [
-            { name: { contains: searchQuery, mode: "insensitive" as const } },
-            { email: { contains: searchQuery, mode: "insensitive" as const } },
-            { slug: { contains: searchQuery, mode: "insensitive" as const } },
+            { name: { contains: searchQuery, mode: "insensitive" } },
+            { email: { contains: searchQuery, mode: "insensitive" } },
+            { slug: { contains: searchQuery, mode: "insensitive" } },
             {
               users: {
                 some: {
                   OR: [
-                    { name: { contains: searchQuery, mode: "insensitive" as const } },
-                    { email: { contains: searchQuery, mode: "insensitive" as const } },
+                    { name: { contains: searchQuery, mode: "insensitive" } },
+                    { email: { contains: searchQuery, mode: "insensitive" } },
                   ],
                 },
               },
@@ -167,137 +380,82 @@ export default async function PlatformAdminPage({
       : {}),
   };
 
-  // Sequential pool-safe query 1: lightweight index of all matching real businesses
-  const candidateBusinesses = await prisma.business.findMany({
-    where: filteredBusinessWhere,
-    orderBy: { createdAt: "desc" },
-    select: {
-      id: true,
-      name: true,
-      currency: true,
-      businessCategory: true,
-      paymentGateway: true,
+  // DB-level scalar aggregations (no full-table findMany or 10k-element IN arrays)
+  const totalBusinesses = await prisma.business.count({ where: effectiveBusinessWhere });
+  const newSignupsInWindow = createdRangeFilter
+    ? await prisma.business.count({
+        where: { ...effectiveBusinessWhere, createdAt: createdRangeFilter },
+      })
+    : totalBusinesses;
+  const totalUsersAcrossScope = await prisma.user.count({
+    where: { business: effectiveBusinessWhere },
+  });
+  const onlineGatewayCount = await prisma.business.count({
+    where: {
+      ...effectiveBusinessWhere,
       paymentsEnabled: true,
-      bankAccountNumber: true,
-      paymentDetails: true,
-      paystackSubaccountCode: true,
-      createdAt: true,
-      _count: {
-        select: {
-          users: true,
-          leads: true,
-          quotes: true,
-          jobs: true,
-          invoices: true,
-        },
-      },
+      paymentGateway: { not: "MANUAL" },
+    },
+  });
+  const paymentReadyCount = await prisma.business.count({
+    where: {
+      ...effectiveBusinessWhere,
+      OR: [
+        { paymentsEnabled: true, paymentGateway: { not: "MANUAL" } },
+        { bankAccountNumber: { not: null } },
+        { paymentDetails: { not: null } },
+        { paystackSubaccountCode: { not: null } },
+      ],
+    },
+  });
+  const activeOperatingCount = await prisma.business.count({
+    where: {
+      ...effectiveBusinessWhere,
+      OR: [
+        { leads: { some: {} } },
+        { quotes: { some: {} } },
+        { jobs: { some: {} } },
+        { invoices: { some: {} } },
+      ],
     },
   });
 
-  const candidateIds = candidateBusinesses.map((b) => b.id);
+  const categoryGroups = await prisma.business.groupBy({
+    by: ["businessCategory"],
+    where: effectiveBusinessWhere,
+    _count: { _all: true },
+  });
+  const categoryCountMap = new Map(
+    categoryGroups.map((g) => [g.businessCategory, g._count._all])
+  );
 
-  // Sequential pool-safe query 2: lightweight invoice scalars for KPIs, currency & trend chart
-  const scopedInvoices =
-    candidateIds.length > 0
-      ? await prisma.invoice.findMany({
-          where: {
-            businessId: { in: candidateIds },
-            ...(createdRangeFilter ? { createdAt: createdRangeFilter } : {}),
-          },
-          select: {
-            businessId: true,
-            status: true,
-            total: true,
-            currency: true,
-            createdAt: true,
-            paidAt: true,
-          },
-        })
-      : [];
-
-  // Aggregate per-business revenue from the lightweight invoice scalars
-  const invStatsByBiz = new Map<
-    string,
-    {
-      paid: Array<{ total: number; currency: string }>;
-      unpaid: Array<{ total: number; currency: string }>;
-      paidCount: number;
-      unpaidCount: number;
-      paidUsdValue: number;
-    }
-  >();
+  // Invoice totals & currency mix aggregated inside PostgreSQL (~4-16 rows total)
+  const invoiceTotalsRaw = await prisma.invoice.groupBy({
+    by: ["status", "currency"],
+    where: {
+      business: effectiveBusinessWhere,
+      ...(createdRangeFilter ? { createdAt: createdRangeFilter } : {}),
+    },
+    _sum: { total: true },
+    _count: { _all: true },
+  });
 
   const platformPaidItems: Array<{ total: number; currency: string }> = [];
   const platformUnpaidItems: Array<{ total: number; currency: string }> = [];
   let platformPaidCount = 0;
   let platformUnpaidCount = 0;
+  let totalInvoicesInWindow = 0;
 
-  for (const inv of scopedInvoices) {
-    let bucket = invStatsByBiz.get(inv.businessId);
-    if (!bucket) {
-      bucket = { paid: [], unpaid: [], paidCount: 0, unpaidCount: 0, paidUsdValue: 0 };
-      invStatsByBiz.set(inv.businessId, bucket);
-    }
-
-    if (inv.status === "PAID") {
-      bucket.paidCount += 1;
-      bucket.paid.push({ total: inv.total, currency: inv.currency });
-      platformPaidCount += 1;
-      platformPaidItems.push({ total: inv.total, currency: inv.currency });
-    } else if (inv.status === "DRAFT" || inv.status === "SENT" || inv.status === "OVERDUE") {
-      bucket.unpaidCount += 1;
-      bucket.unpaid.push({ total: inv.total, currency: inv.currency });
-      platformUnpaidCount += 1;
-      platformUnpaidItems.push({ total: inv.total, currency: inv.currency });
-    }
-  }
-
-  for (const bucket of invStatsByBiz.values()) {
-    if (bucket.paid.length > 0) {
-      bucket.paidUsdValue = calculateMultiCurrencyTotals(bucket.paid, "USD").convertedTotal;
-    }
-  }
-
-  // Apply PAID_ONLY filter cleanly using computed stats
-  const effectiveBusinesses =
-    paymentFilter === "PAID_ONLY"
-      ? candidateBusinesses.filter((b) => (invStatsByBiz.get(b.id)?.paidCount ?? 0) > 0)
-      : candidateBusinesses;
-
-  const effectiveBizIds = effectiveBusinesses.map((b) => b.id);
-
-  // Aggregate metrics across effective real businesses
-  const categoryCountMap = new Map<string, number>();
-  let totalUsersAcrossScope = 0;
-  let onlineGatewayCount = 0;
-  let paymentReadyCount = 0;
-  let activeOperatingCount = 0;
-  let newSignupsInWindow = 0;
-
-  for (const biz of effectiveBusinesses) {
-    totalUsersAcrossScope += biz._count.users;
-    categoryCountMap.set(
-      biz.businessCategory,
-      (categoryCountMap.get(biz.businessCategory) ?? 0) + 1
-    );
-    const isOnline = biz.paymentsEnabled && biz.paymentGateway !== "MANUAL";
-    if (isOnline) onlineGatewayCount += 1;
-    const isReady = Boolean(
-      isOnline ||
-        biz.bankAccountNumber ||
-        biz.paymentDetails ||
-        biz.paystackSubaccountCode
-    );
-    if (isReady) paymentReadyCount += 1;
-    if (biz._count.leads + biz._count.quotes + biz._count.jobs + biz._count.invoices > 0) {
-      activeOperatingCount += 1;
-    }
-
-    const createdMs = biz.createdAt.getTime();
-    const afterStart = !dateRange.startDate || createdMs >= dateRange.startDate.getTime();
-    const beforeEnd = !dateRange.endDate || createdMs <= dateRange.endDate.getTime();
-    if (afterStart && beforeEnd) {
-      newSignupsInWindow += 1;
+  for (const row of invoiceTotalsRaw) {
+    const sum = row._sum.total ?? 0;
+    const count = row._count._all;
+    totalInvoicesInWindow += count;
+    if (row.status === "PAID") {
+      platformPaidCount += count;
+      platformPaidItems.push({ total: sum, currency: row.currency });
+    } else if (row.status === "DRAFT" || row.status === "SENT" || row.status === "OVERDUE") {
+      platformUnpaidCount += count;
+      platformUnpaidItems.push({ total: sum, currency: row.currency });
     }
   }
 
@@ -306,251 +464,273 @@ export default async function PlatformAdminPage({
   const unpaidInNgn = calculateMultiCurrencyTotals(platformUnpaidItems, "NGN");
   const unpaidInUsd = calculateMultiCurrencyTotals(platformUnpaidItems, "USD");
 
-  // Funnel counts scoped to effective businesses & selected date window
-  let funnelLeads = 0;
-  let funnelQuotes = 0;
-  let funnelJobs = 0;
-  if (effectiveBizIds.length > 0) {
-    funnelLeads = await prisma.lead.count({
-      where: {
-        businessId: { in: effectiveBizIds },
-        ...(createdRangeFilter ? { createdAt: createdRangeFilter } : {}),
-      },
-    });
-    funnelQuotes = await prisma.quote.count({
-      where: {
-        businessId: { in: effectiveBizIds },
-        ...(createdRangeFilter ? { createdAt: createdRangeFilter } : {}),
-      },
-    });
-    funnelJobs = await prisma.job.count({
-      where: {
-        businessId: { in: effectiveBizIds },
-        ...(createdRangeFilter ? { createdAt: createdRangeFilter } : {}),
-      },
-    });
-  }
-
-  const effectiveIdSet = new Set(effectiveBizIds);
-  const filteredInvoicesForChart = scopedInvoices.filter((inv) =>
-    effectiveIdSet.has(inv.businessId)
-  );
-
-  const trendSeries = buildPlatformTrendSeries({
-    businessDates: effectiveBusinesses
-      .filter((b) => {
-        const ms = b.createdAt.getTime();
-        return (
-          (!dateRange.startDate || ms >= dateRange.startDate.getTime()) &&
-          (!dateRange.endDate || ms <= dateRange.endDate.getTime())
-        );
-      })
-      .map((b) => b.createdAt),
-    invoiceRows: filteredInvoicesForChart,
-    dateRange,
-    targetCurrency: "NGN",
+  const funnelLeads = await prisma.lead.count({
+    where: {
+      business: effectiveBusinessWhere,
+      ...(createdRangeFilter ? { createdAt: createdRangeFilter } : {}),
+    },
+  });
+  const funnelQuotes = await prisma.quote.count({
+    where: {
+      business: effectiveBusinessWhere,
+      ...(createdRangeFilter ? { createdAt: createdRangeFilter } : {}),
+    },
+  });
+  const funnelJobs = await prisma.job.count({
+    where: {
+      business: effectiveBusinessWhere,
+      ...(createdRangeFilter ? { createdAt: createdRangeFilter } : {}),
+    },
   });
 
-  // ─── Paginated Tab Queries (keeps payload tiny even at 1,000+ users) ─────────
+  const sqlBusinessWhere = buildSqlBusinessPredicate({
+    categoryFilter,
+    paymentFilter,
+    joinedOnly,
+    dateRange,
+    searchQuery,
+  });
+
+  const trendSeries = await queryDbTrendSeries({
+    sqlBusinessWhere,
+    dateRange,
+  });
+
+  // ─── Strictly Paginated Active Tab Queries (<= 25 rows loaded into Node) ────
   let paginatedBusinesses: AdminBusinessItem[] = [];
   let paginatedUsers: AdminUserRowItem[] = [];
   let paginatedActivities: AdminActivityItem[] = [];
 
-  let totalTabItems = effectiveBusinesses.length;
+  let totalTabItems = totalBusinesses;
   let pageSize: number = ADMIN_PAGE_SIZES.businesses;
 
-  if (activeTab === "businesses") {
-    pageSize = ADMIN_PAGE_SIZES.businesses;
-    totalTabItems = effectiveBusinesses.length;
-  } else if (activeTab === "users") {
+  const userTabWhere: Prisma.UserWhereInput = {
+    business: effectiveBusinessWhere,
+    ...(joinedOnly && createdRangeFilter ? { createdAt: createdRangeFilter } : {}),
+    ...(searchQuery
+      ? {
+          OR: [
+            { name: { contains: searchQuery, mode: "insensitive" } },
+            { email: { contains: searchQuery, mode: "insensitive" } },
+            { business: { name: { contains: searchQuery, mode: "insensitive" } } },
+            { business: { slug: { contains: searchQuery, mode: "insensitive" } } },
+          ],
+        }
+      : {}),
+  };
+
+  const activityTabWhere: Prisma.ActivityLogWhereInput = {
+    business: effectiveBusinessWhere,
+    notificationDismissed: false,
+    ...(createdRangeFilter ? { occurredAt: createdRangeFilter } : {}),
+    ...(opFilter === "PAID"
+      ? { eventType: { contains: "paid", mode: "insensitive" } }
+      : opFilter === "FAILURES"
+      ? { status: "FAILURE" }
+      : {}),
+    ...(searchQuery
+      ? {
+          OR: [
+            { eventType: { contains: searchQuery, mode: "insensitive" } },
+            { detail: { contains: searchQuery, mode: "insensitive" } },
+            { business: { name: { contains: searchQuery, mode: "insensitive" } } },
+          ],
+        }
+      : {}),
+  };
+
+  if (activeTab === "users") {
     pageSize = ADMIN_PAGE_SIZES.users;
-    totalTabItems =
-      effectiveBizIds.length > 0
-        ? await prisma.user.count({
-            where: {
-              businessId: { in: effectiveBizIds },
-              ...(joinedOnly && createdRangeFilter ? { createdAt: createdRangeFilter } : {}),
-              ...(searchQuery
-                ? {
-                    OR: [
-                      { name: { contains: searchQuery, mode: "insensitive" as const } },
-                      { email: { contains: searchQuery, mode: "insensitive" as const } },
-                      { business: { name: { contains: searchQuery, mode: "insensitive" as const } } },
-                      { business: { slug: { contains: searchQuery, mode: "insensitive" as const } } },
-                    ],
-                  }
-                : {}),
-            },
-          })
-        : 0;
-  } else {
+    totalTabItems = await prisma.user.count({ where: userTabWhere });
+  } else if (activeTab === "operations") {
     pageSize = ADMIN_PAGE_SIZES.operations;
-    const activityWhere = {
-      businessId: { in: effectiveBizIds.length > 0 ? effectiveBizIds : ["__none__"] },
-      notificationDismissed: false,
-      ...(createdRangeFilter ? { occurredAt: createdRangeFilter } : {}),
-      ...(opFilter === "PAID"
-        ? { eventType: { contains: "paid", mode: "insensitive" as const } }
-        : opFilter === "FAILURES"
-        ? { status: "FAILURE" }
-        : {}),
-      ...(searchQuery
-        ? {
-            OR: [
-              { eventType: { contains: searchQuery, mode: "insensitive" as const } },
-              { detail: { contains: searchQuery, mode: "insensitive" as const } },
-              { business: { name: { contains: searchQuery, mode: "insensitive" as const } } },
-            ],
-          }
-        : {}),
-    };
-    totalTabItems =
-      effectiveBizIds.length > 0 ? await prisma.activityLog.count({ where: activityWhere }) : 0;
+    totalTabItems = await prisma.activityLog.count({ where: activityTabWhere });
   }
 
   const pagination = clampPage(sp.page, totalTabItems, pageSize);
 
-  if (activeTab === "businesses" && effectiveBusinesses.length > 0) {
-    const sorted = [...effectiveBusinesses].sort((a, b) => {
-      if (sortMode === "HIGHEST_PAID") {
-        const aVal = invStatsByBiz.get(a.id)?.paidUsdValue ?? 0;
-        const bVal = invStatsByBiz.get(b.id)?.paidUsdValue ?? 0;
-        return bVal - aVal || b.createdAt.getTime() - a.createdAt.getTime();
-      }
-      if (sortMode === "MOST_ACTIVITY") {
-        const aOps = a._count.leads + a._count.quotes + a._count.jobs + a._count.invoices;
-        const bOps = b._count.leads + b._count.quotes + b._count.jobs + b._count.invoices;
-        return bOps - aOps || b.createdAt.getTime() - a.createdAt.getTime();
-      }
-      if (sortMode === "NAME_ASC") {
-        return a.name.localeCompare(b.name);
-      }
-      return b.createdAt.getTime() - a.createdAt.getTime();
-    });
-
-    const pageSlice = sorted.slice(pagination.skip, pagination.skip + pagination.take);
-    const pageIds = pageSlice.map((b) => b.id);
-
-    const hydrated = await prisma.business.findMany({
-      where: { id: { in: pageIds } },
+  const bizSelect = {
+    id: true,
+    name: true,
+    slug: true,
+    email: true,
+    country: true,
+    currency: true,
+    businessCategory: true,
+    workLabel: true,
+    paymentGateway: true,
+    paymentsEnabled: true,
+    bankAccountNumber: true,
+    paymentDetails: true,
+    paystackSubaccountCode: true,
+    createdAt: true,
+    users: {
+      orderBy: { createdAt: "asc" as const },
       select: {
         id: true,
         name: true,
-        slug: true,
         email: true,
-        country: true,
-        currency: true,
-        businessCategory: true,
-        workLabel: true,
-        paymentGateway: true,
-        paymentsEnabled: true,
-        bankAccountNumber: true,
-        paymentDetails: true,
-        paystackSubaccountCode: true,
         createdAt: true,
-        users: {
-          orderBy: { createdAt: "asc" },
-          select: {
-            id: true,
-            name: true,
-            email: true,
-            createdAt: true,
-          },
-        },
-        _count: {
-          select: {
-            users: true,
-            leads: true,
-            quotes: true,
-            jobs: true,
-            invoices: true,
-          },
-        },
-        activityLogs: {
-          where: {
-            notificationDismissed: false,
-            ...(createdRangeFilter ? { occurredAt: createdRangeFilter } : {}),
-          },
-          orderBy: { occurredAt: "desc" },
-          take: 5,
-          select: {
-            id: true,
-            eventType: true,
-            entityType: true,
-            status: true,
-            detail: true,
-            occurredAt: true,
-          },
-        },
       },
-    });
-
-    const hydratedById = new Map(hydrated.map((h) => [h.id, h]));
-    paginatedBusinesses = pageIds
-      .map((id) => hydratedById.get(id))
-      .filter((h): h is NonNullable<typeof h> => Boolean(h))
-      .map((biz) => {
-        const invBucket = invStatsByBiz.get(biz.id);
-        const isPaymentReady = Boolean(
-          (biz.paymentsEnabled && biz.paymentGateway !== "MANUAL") ||
-            biz.bankAccountNumber ||
-            biz.paymentDetails ||
-            biz.paystackSubaccountCode
-        );
-        return {
-          id: biz.id,
-          name: biz.name,
-          slug: biz.slug,
-          email: biz.email,
-          country: biz.country,
-          currency: biz.currency,
-          businessCategory: biz.businessCategory,
-          workLabel: biz.workLabel,
-          paymentGateway: biz.paymentGateway,
-          paymentsEnabled: biz.paymentsEnabled,
-          isPaymentReady,
-          createdAt: biz.createdAt.toISOString(),
-          users: biz.users.map((u) => ({
-            id: u.id,
-            name: u.name,
-            email: u.email,
-            createdAt: u.createdAt.toISOString(),
-          })),
-          counts: biz._count,
-          paidInvoices: invBucket?.paid ?? [],
-          unpaidInvoices: invBucket?.unpaid ?? [],
-          paidCount: invBucket?.paidCount ?? 0,
-          unpaidCount: invBucket?.unpaidCount ?? 0,
-          recentOperations: biz.activityLogs.map((log) => ({
-            id: log.id,
-            eventType: log.eventType,
-            entityType: log.entityType,
-            status: log.status,
-            detail: log.detail,
-            occurredAt: log.occurredAt.toISOString(),
-          })),
-        };
-      });
-  } else if (activeTab === "users" && effectiveBizIds.length > 0) {
-    const userRows = await prisma.user.findMany({
+    },
+    _count: {
+      select: {
+        users: true,
+        leads: true,
+        quotes: true,
+        jobs: true,
+        invoices: true,
+      },
+    },
+    activityLogs: {
       where: {
-        businessId: { in: effectiveBizIds },
-        ...(joinedOnly && createdRangeFilter ? { createdAt: createdRangeFilter } : {}),
-        ...(searchQuery
-          ? {
-              OR: [
-                { name: { contains: searchQuery, mode: "insensitive" as const } },
-                { email: { contains: searchQuery, mode: "insensitive" as const } },
-                { business: { name: { contains: searchQuery, mode: "insensitive" as const } } },
-                { business: { slug: { contains: searchQuery, mode: "insensitive" as const } } },
-              ],
-            }
-          : {}),
+        notificationDismissed: false,
+        ...(createdRangeFilter ? { occurredAt: createdRangeFilter } : {}),
       },
-      orderBy:
-        sortMode === "NAME_ASC"
-          ? { name: "asc" }
-          : { createdAt: "desc" },
+      orderBy: { occurredAt: "desc" as const },
+      take: 5,
+      select: {
+        id: true,
+        eventType: true,
+        entityType: true,
+        status: true,
+        detail: true,
+        occurredAt: true,
+      },
+    },
+  } as const;
+
+  if (activeTab === "businesses" && totalBusinesses > 0) {
+    let hydratedRows;
+
+    if (sortMode === "HIGHEST_PAID") {
+      // Ordered directly in PostgreSQL without pulling full business list
+      const orderedIdsResult = await prisma.$queryRaw<Array<{ id: string }>>`
+        SELECT b."id"
+        FROM "Business" b
+        LEFT JOIN "Invoice" i
+          ON i."businessId" = b."id"
+         AND i."status" = 'PAID'
+        WHERE ${sqlBusinessWhere}
+        GROUP BY b."id", b."createdAt"
+        ORDER BY COALESCE(SUM(i."total"), 0) DESC, b."createdAt" DESC
+        LIMIT ${pagination.take}
+        OFFSET ${pagination.skip}
+      `;
+      const orderedIds = orderedIdsResult.map((r) => r.id);
+      const rawFetched =
+        orderedIds.length > 0
+          ? await prisma.business.findMany({
+              where: { id: { in: orderedIds } },
+              select: bizSelect,
+            })
+          : [];
+      const byId = new Map(rawFetched.map((r) => [r.id, r]));
+      hydratedRows = orderedIds
+        .map((id) => byId.get(id))
+        .filter((r): r is NonNullable<typeof r> => Boolean(r));
+    } else {
+      hydratedRows = await prisma.business.findMany({
+        where: effectiveBusinessWhere,
+        orderBy:
+          sortMode === "NAME_ASC"
+            ? { name: "asc" }
+            : sortMode === "MOST_ACTIVITY"
+            ? { invoices: { _count: "desc" } }
+            : { createdAt: "desc" },
+        skip: pagination.skip,
+        take: pagination.take,
+        select: bizSelect,
+      });
+    }
+
+    const pageBizIds = hydratedRows.map((b) => b.id);
+    const pageInvGroups =
+      pageBizIds.length > 0
+        ? await prisma.invoice.groupBy({
+            by: ["businessId", "status", "currency"],
+            where: {
+              businessId: { in: pageBizIds },
+              ...(createdRangeFilter ? { createdAt: createdRangeFilter } : {}),
+            },
+            _sum: { total: true },
+            _count: { _all: true },
+          })
+        : [];
+
+    const pageInvMap = new Map<
+      string,
+      {
+        paid: Array<{ total: number; currency: string }>;
+        unpaid: Array<{ total: number; currency: string }>;
+        paidCount: number;
+        unpaidCount: number;
+      }
+    >();
+
+    for (const row of pageInvGroups) {
+      let bucket = pageInvMap.get(row.businessId);
+      if (!bucket) {
+        bucket = { paid: [], unpaid: [], paidCount: 0, unpaidCount: 0 };
+        pageInvMap.set(row.businessId, bucket);
+      }
+      const sum = row._sum.total ?? 0;
+      const cnt = row._count._all;
+      if (row.status === "PAID") {
+        bucket.paidCount += cnt;
+        bucket.paid.push({ total: sum, currency: row.currency });
+      } else if (row.status === "DRAFT" || row.status === "SENT" || row.status === "OVERDUE") {
+        bucket.unpaidCount += cnt;
+        bucket.unpaid.push({ total: sum, currency: row.currency });
+      }
+    }
+
+    paginatedBusinesses = hydratedRows.map((biz) => {
+      const invBucket = pageInvMap.get(biz.id);
+      const isPaymentReady = Boolean(
+        (biz.paymentsEnabled && biz.paymentGateway !== "MANUAL") ||
+          biz.bankAccountNumber ||
+          biz.paymentDetails ||
+          biz.paystackSubaccountCode
+      );
+      return {
+        id: biz.id,
+        name: biz.name,
+        slug: biz.slug,
+        email: biz.email,
+        country: biz.country,
+        currency: biz.currency,
+        businessCategory: biz.businessCategory,
+        workLabel: biz.workLabel,
+        paymentGateway: biz.paymentGateway,
+        paymentsEnabled: biz.paymentsEnabled,
+        isPaymentReady,
+        createdAt: biz.createdAt.toISOString(),
+        users: biz.users.map((u) => ({
+          id: u.id,
+          name: u.name,
+          email: u.email,
+          createdAt: u.createdAt.toISOString(),
+        })),
+        counts: biz._count,
+        paidInvoices: invBucket?.paid ?? [],
+        unpaidInvoices: invBucket?.unpaid ?? [],
+        paidCount: invBucket?.paidCount ?? 0,
+        unpaidCount: invBucket?.unpaidCount ?? 0,
+        recentOperations: biz.activityLogs.map((log) => ({
+          id: log.id,
+          eventType: log.eventType,
+          entityType: log.entityType,
+          status: log.status,
+          detail: log.detail,
+          occurredAt: log.occurredAt.toISOString(),
+        })),
+      };
+    });
+  } else if (activeTab === "users" && totalTabItems > 0) {
+    const userRows = await prisma.user.findMany({
+      where: userTabWhere,
+      orderBy: sortMode === "NAME_ASC" ? { name: "asc" } : { createdAt: "desc" },
       skip: pagination.skip,
       take: pagination.take,
       select: {
@@ -578,15 +758,41 @@ export default async function PlatformAdminPage({
       },
     });
 
+    const userBizIds = Array.from(new Set(userRows.map((r) => r.business.id)));
+    const userInvGroups =
+      userBizIds.length > 0
+        ? await prisma.invoice.groupBy({
+            by: ["businessId", "currency"],
+            where: {
+              businessId: { in: userBizIds },
+              status: "PAID",
+              ...(createdRangeFilter ? { createdAt: createdRangeFilter } : {}),
+            },
+            _sum: { total: true },
+            _count: { _all: true },
+          })
+        : [];
+
+    const userPaidMap = new Map<
+      string,
+      { items: Array<{ total: number; currency: string }>; count: number }
+    >();
+    for (const row of userInvGroups) {
+      const bucket = userPaidMap.get(row.businessId) ?? { items: [], count: 0 };
+      bucket.count += row._count._all;
+      bucket.items.push({ total: row._sum.total ?? 0, currency: row.currency });
+      userPaidMap.set(row.businessId, bucket);
+    }
+
     paginatedUsers = userRows.map((row) => {
-      const invBucket = invStatsByBiz.get(row.business.id);
+      const bucket = userPaidMap.get(row.business.id);
       const opsCount =
         row.business._count.leads +
         row.business._count.quotes +
         row.business._count.jobs +
         row.business._count.invoices;
       const paidTotals = calculateMultiCurrencyTotals(
-        invBucket?.paid ?? [],
+        bucket?.items ?? [],
         row.business.currency
       );
       return {
@@ -601,30 +807,12 @@ export default async function PlatformAdminPage({
         currency: row.business.currency,
         opsCount,
         paidTotal: paidTotals.convertedTotal,
-        paidCount: invBucket?.paidCount ?? 0,
+        paidCount: bucket?.count ?? 0,
       };
     });
-  } else if (activeTab === "operations" && effectiveBizIds.length > 0) {
+  } else if (activeTab === "operations" && totalTabItems > 0) {
     const acts = await prisma.activityLog.findMany({
-      where: {
-        businessId: { in: effectiveBizIds },
-        notificationDismissed: false,
-        ...(createdRangeFilter ? { occurredAt: createdRangeFilter } : {}),
-        ...(opFilter === "PAID"
-          ? { eventType: { contains: "paid", mode: "insensitive" as const } }
-          : opFilter === "FAILURES"
-          ? { status: "FAILURE" }
-          : {}),
-        ...(searchQuery
-          ? {
-              OR: [
-                { eventType: { contains: searchQuery, mode: "insensitive" as const } },
-                { detail: { contains: searchQuery, mode: "insensitive" as const } },
-                { business: { name: { contains: searchQuery, mode: "insensitive" as const } } },
-              ],
-            }
-          : {}),
-      },
+      where: activityTabWhere,
       orderBy: { occurredAt: "desc" },
       skip: pagination.skip,
       take: pagination.take,
@@ -709,7 +897,7 @@ export default async function PlatformAdminPage({
               Settlevo Platform Console
             </h1>
             <p className="text-xs sm:text-sm text-[var(--color-text-secondary)]">
-              Real-time overview of registered businesses, user growth, revenue volume, and live operations.
+              DB-aggregated telemetry across 10,000+ scalable workspaces, user directory, revenue volume, and live operations.
             </p>
           </div>
           <div className="inline-flex items-center gap-2 self-start sm:self-auto px-3 py-1.5 rounded-xl bg-[var(--color-surface-muted)] border border-[var(--color-border)] text-xs">
@@ -725,7 +913,7 @@ export default async function PlatformAdminPage({
           users={paginatedUsers}
           activities={paginatedActivities}
           metrics={{
-            totalBusinesses: effectiveBusinesses.length,
+            totalBusinesses,
             totalUsers: totalUsersAcrossScope,
             newSignupsInWindow,
             onlineGatewayCount,
@@ -745,7 +933,7 @@ export default async function PlatformAdminPage({
               leads: funnelLeads,
               quotes: funnelQuotes,
               jobs: funnelJobs,
-              invoices: filteredInvoicesForChart.length,
+              invoices: totalInvoicesInWindow,
               paidInvoices: platformPaidCount,
             },
             categories: categorySummary,

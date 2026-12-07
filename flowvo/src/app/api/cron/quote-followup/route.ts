@@ -44,14 +44,18 @@ async function handleCron(request: NextRequest) {
       lead: true,
       business: true,
     },
+    orderBy: { sentAt: "asc" },
+    take: 150,
   });
 
-  const eligibleQuotes = potentialQuotes.filter((quote) => {
-    if (!hasUsableEmail(quote.lead.email)) return false;
-    const delayDays = quote.business.quoteFollowUpDelayDays ?? 3;
-    const cutoff = new Date(Date.now() - delayDays * 24 * 60 * 60 * 1000);
-    return quote.sentAt && quote.sentAt < cutoff;
-  });
+  const eligibleQuotes = potentialQuotes
+    .filter((quote) => {
+      if (!hasUsableEmail(quote.lead.email)) return false;
+      const delayDays = quote.business.quoteFollowUpDelayDays ?? 3;
+      const cutoff = new Date(Date.now() - delayDays * 24 * 60 * 60 * 1000);
+      return quote.sentAt && quote.sentAt < cutoff;
+    })
+    .slice(0, 100);
 
   const origin = getCanonicalOrigin(request.nextUrl.origin);
   let sentCount = 0;
