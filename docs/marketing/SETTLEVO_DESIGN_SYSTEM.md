@@ -97,7 +97,10 @@ docs/marketing/
     ├── 02-problem-solution/
     ├── 03-product-workflow/
     ├── 04-use-cases-audiences/
-    └── 05-whatsapp-and-stories/
+    ├── 05-whatsapp-and-stories/
+    ├── 06-product-videos/
+    └── 07-instagram-carousels/
+└── campaign-35-days/                  # Structured 35-day daily copy & asset folder (LinkedIn, IG, TikTok, FB, WA)
 ```
 
 To scale future batches: duplicate or author a new artboard in `docs/marketing/sources/` using the shared tokens (`#1E7A6A`, `#0D5C4E`, `#083830`, `#34D399`, `#F7F8F7`, `#0F1117`), and render to `docs/marketing/exports/<campaign>/` as PNG (`1080×1080`, `1080×1350`, `1080×1920`) or JPG (`1600×900`, photo cards).
