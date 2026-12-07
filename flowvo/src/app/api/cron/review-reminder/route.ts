@@ -4,6 +4,7 @@ import { sendEmail } from "@/lib/email";
 import { isValidGoogleReviewUrl } from "@/lib/review";
 import { reviewReminderHtml, reviewReminderText } from "@/lib/email-templates/review-reminder";
 import { getCanonicalOrigin, timingSafeCompare } from "@/lib/security";
+import { hasUsableEmail } from "@/lib/invoice-format";
 
 export async function GET(request: NextRequest) {
   return handleCron(request);
@@ -61,6 +62,9 @@ async function handleCron(request: NextRequest) {
   const processedIds: string[] = [];
 
   for (const review of eligibleReviews) {
+    if (!hasUsableEmail(review.customerEmail)) {
+      continue;
+    }
     // Check if customer unsubscribed on another request for this business
     const priorUnsubscribe = await prisma.reviewRequest.findFirst({
       where: {

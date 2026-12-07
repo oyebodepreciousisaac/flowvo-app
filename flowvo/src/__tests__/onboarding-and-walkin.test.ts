@@ -1,0 +1,213 @@
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
+import { NextRequest } from "next/server";
+import crypto from "crypto";
+import { getStarterPackConfig, STARTER_PACKS } from "@/lib/business-presets";
+import { hasUsableEmail } from "@/lib/invoice-format";
+import { prisma } from "@/lib/prisma";
+
+const mockGetCurrentSession = vi.fn();
+
+vi.mock("@/lib/auth", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/auth")>();
+  return {
+    ...actual,
+    getCurrentSession: () => mockGetCurrentSession(),
+  };
+});
+
+describe("Industry Starter Packs & Email Safety Helpers", () => {
+  it("provides Fashion & Tailoring and Laundry & Dry Cleaning starter packs cleanly", () => {
+    const fashion = getStarterPackConfig("fashion_tailoring");
+    expect(fashion).not.toBeNull();
+    expect(fashion?.category).toBe("CUSTOM_ORDERS");
+    expect(fashion?.workLabel).toBe("Orders");
+    expect(fashion?.defaultBillingMode).toBe("ON_ACCEPT");
+    expect(fashion?.presets.length).toBeGreaterThanOrEqual(4);
+
+    const laundry = getStarterPackConfig("laundry_cleaning");
+    expect(laundry).not.toBeNull();
+    expect(laundry?.category).toBe("CUSTOM_ORDERS");
+    expect(laundry?.workLabel).toBe("Orders");
+    expect(laundry?.presets.some((p) => p.label.toLowerCase().includes("wash"))).toBe(true);
+
+    expect(STARTER_PACKS.every((p) => p.presets.length > 0)).toBe(true);
+    expect(getStarterPackConfig("non_existent")).toBeNull();
+  });
+
+  it("identifies usable emails vs blank/malformed values accurately", () => {
+    expect(hasUsableEmail("ada@example.com")).toBe(true);
+    expect(hasUsableEmail("")).toBe(false);
+    expect(hasUsableEmail("   ")).toBe(false);
+    expect(hasUsableEmail("invalid-email")).toBe(false);
+    expect(hasUsableEmail(null)).toBe(false);
+  });
+});
+
+describe("Walk-in & WhatsApp-First Flows (Optional Customer Email)", () => {
+  let businessId = "";
+  let userId = "";
+
+  beforeAll(async () => {
+    const uid = crypto.randomBytes(4).toString("hex");
+    const biz = await prisma.business.create({
+      data: {
+        name: `Tailor Walkin Studio ${uid}`,
+        slug: `tailor-walkin-${uid}`,
+        email: `tailor-${uid}@example.com`,
+        currency: "NGN",
+        businessCategory: "CUSTOM_ORDERS",
+        workLabel: "Orders",
+        defaultBillingMode: "ON_ACCEPT",
+      },
+    });
+    businessId = biz.id;
+
+    const user = await prisma.user.create({
+      data: {
+        email: `tailor-owner-${uid}@example.com`,
+        passwordHash: "unused",
+        name: "Tailor Owner",
+        businessId,
+      },
+    });
+    userId = user.id;
+
+    mockGetCurrentSession.mockResolvedValue({
+      user: {
+        id: userId,
+        email: user.email,
+        name: user.name,
+        businessId,
+        business: biz,
+      },
+    });
+  });
+
+  afterAll(async () => {
+    if (businessId) {
+      await prisma.business.delete({ where: { id: businessId } }).catch(() => {});
+    }
+  });
+
+  it("creates a walk-in/WhatsApp lead without email and rejects malformed email", async () => {
+    const { POST: createLead } = await import("@/app/api/leads/route");
+
+    const okReq = new NextRequest("http://localhost:3000/api/leads", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: "http://localhost:3000",
+      },
+      body: JSON.stringify({
+        customerName: "Tunde Bakare",
+        phone: "08031234567",
+        email: "",
+        serviceType: "Bespoke Kaftan",
+        description: "White senator kaftan, size M, pickup Friday",
+        source: "Walk-in / In-person",
+      }),
+    });
+    const okRes = await createLead(okReq);
+    expect(okRes.status).toBe(201);
+    const okJson = await okRes.json();
+    expect(okJson.lead.email).toBe("");
+
+    const badReq = new NextRequest("http://localhost:3000/api/leads", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: "http://localhost:3000",
+      },
+      body: JSON.stringify({
+        customerName: "Tunde Bakare",
+        phone: "08031234567",
+        email: "not-valid-email",
+        serviceType: "Bespoke Kaftan",
+        description: "White senator kaftan",
+      }),
+    });
+    const badRes = await createLead(badReq);
+    expect(badRes.status).toBe(422);
+  });
+
+  it("creates a direct invoice without email and handles quote send channel guards", async () => {
+    const { POST: createInvoice } = await import("@/app/api/invoices/route");
+    const { POST: sendQuote } = await import("@/app/api/quotes/[id]/send/route");
+
+    const invReq = new NextRequest("http://localhost:3000/api/invoices", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: "http://localhost:3000",
+      },
+      body: JSON.stringify({
+        customerName: "Walk-in Laundry Client",
+        customerEmail: "",
+        currency: "NGN",
+        lineItems: [{ description: "Wash & Iron Bundle", quantity: 1, unitPricePence: 800000 }],
+        dueDays: 7,
+      }),
+    });
+    const invRes = await createInvoice(invReq);
+    expect(invRes.status).toBe(201);
+    const invJson = await invRes.json();
+    expect(invJson.invoiceId).toBeTruthy();
+
+    // Create a lead & quote with blank email
+    const lead = await prisma.lead.create({
+      data: {
+        businessId,
+        customerName: "WhatsApp Dress Client",
+        phone: "08090001111",
+        email: "",
+        serviceType: "Custom Dress",
+        description: "Ankara gown",
+        status: "NEW",
+      },
+    });
+    const quote = await prisma.quote.create({
+      data: {
+        leadId: lead.id,
+        businessId,
+        quoteToken: `tok_${crypto.randomBytes(8).toString("hex")}`,
+        lineItems: JSON.stringify([
+          { id: "1", description: "Custom Gown", quantity: 1, unitPricePence: 3500000, lineTotalPence: 3500000 },
+        ]),
+        subtotal: 3500000,
+        total: 3500000,
+        currency: "NGN",
+        billingMode: "ON_ACCEPT",
+        depositPercent: 100,
+        status: "DRAFT",
+      },
+    });
+
+    // Email channel returns clean 400 guidance when customer has no email
+    const emailAttempt = await sendQuote(
+      new NextRequest(`http://localhost:3000/api/quotes/${quote.id}/send`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: "http://localhost:3000",
+        },
+        body: JSON.stringify({ channel: "email" }),
+      }),
+      { params: Promise.resolve({ id: quote.id }) }
+    );
+    expect(emailAttempt.status).toBe(400);
+
+    // WhatsApp channel succeeds cleanly
+    const waAttempt = await sendQuote(
+      new NextRequest(`http://localhost:3000/api/quotes/${quote.id}/send`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: "http://localhost:3000",
+        },
+        body: JSON.stringify({ channel: "whatsapp" }),
+      }),
+      { params: Promise.resolve({ id: quote.id }) }
+    );
+    expect(waAttempt.status).toBe(200);
+  });
+});

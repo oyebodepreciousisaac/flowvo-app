@@ -94,8 +94,8 @@ export default function EnquiryForm({
     if (!formData.firstName.trim()) errs.firstName = "First name is required";
     if (!formData.lastName.trim()) errs.lastName = "Last name is required";
     if (!formData.phone.trim()) errs.phone = "Phone number is required";
-    if (!formData.email.trim() || !formData.email.includes("@")) {
-      errs.email = "A valid email address is required";
+    if (formData.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email.trim())) {
+      errs.email = "Please enter a valid email address";
     }
     if (!formData.serviceType.trim()) errs.serviceType = "Service type is required";
     if (formData.description.trim().length < 10) {
@@ -175,7 +175,9 @@ export default function EnquiryForm({
         </h2>
         <p className="text-sm text-[var(--color-text-secondary)] max-w-md mx-auto mb-6">
           Your enquiry has been received by <strong className="font-semibold text-[var(--color-text)]">{businessName}</strong>.
-          We have sent a confirmation email to <span className="font-medium text-[var(--color-text)]">{formData.email}</span>.
+          {formData.email.trim()
+            ? <> We have sent a confirmation email to <span className="font-medium text-[var(--color-text)]">{formData.email}</span>.</>
+            : " We will reach out shortly on your phone or WhatsApp."}
         </p>
         <button
           type="button"
@@ -278,16 +280,15 @@ export default function EnquiryForm({
 
         <div>
           <label htmlFor="email" className="block text-xs font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider mb-1">
-            Email address *
+            Email address <span className="font-normal normal-case text-[var(--color-text-muted)]">(Optional)</span>
           </label>
           <input
             id="email"
             name="email"
             type="email"
-            required
             value={formData.email}
             onChange={handleChange}
-            placeholder="e.g. david@example.com"
+            placeholder="Optional (for email confirmation)"
             className={`w-full h-10 px-3 text-sm rounded-[var(--radius-md)] border bg-[var(--color-surface)] text-[var(--color-text)] placeholder:text-[var(--color-text-muted)] focus:outline-none focus:border-[var(--color-border-focus)] transition-colors ${
               fieldErrors.email ? "border-[var(--color-error)]" : "border-[var(--color-border)]"
             }`}

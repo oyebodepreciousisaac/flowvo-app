@@ -33,8 +33,8 @@ export const BUSINESS_CATEGORY_CONFIGS: Record<BusinessCategory, CategoryProfile
     key: "CUSTOM_ORDERS",
     name: "Handmade & Custom Orders",
     shortName: "Custom Orders",
-    description: "Tailors, crocheters, bakers, wig makers, crafts & made-to-order brands.",
-    examples: "Crocheting, Fashion, Cakes, Wigs, Crafts",
+    description: "Fashion designers, tailors, laundries, bakers, crocheters & made-to-order brands.",
+    examples: "Fashion, Tailoring, Laundry, Baking, Crochet",
     defaultWorkLabel: "Orders",
     defaultBillingMode: "ON_ACCEPT",
     serviceFieldLabel: "What would you like made or ordered?",
@@ -168,5 +168,119 @@ export function getWorkLabelSingular(workLabel?: string | null): string {
   if (label.toLowerCase() === "orders & jobs") return "Order / Job";
   if (label.toLowerCase().endsWith("s")) return label.slice(0, -1);
   return label;
+}
+
+export type StarterPackKey =
+  | "fashion_tailoring"
+  | "laundry_cleaning"
+  | "crochet_crafts"
+  | "baking_cakes"
+  | "freelance_creative"
+  | "trades_repairs"
+  | "general_services";
+
+export interface StarterPackConfig {
+  key: StarterPackKey;
+  label: string;
+  shortLabel: string;
+  examples: string;
+  category: BusinessCategory;
+  workLabel: string;
+  defaultBillingMode: BillingMode;
+  presets: ServicePreset[];
+}
+
+export const STARTER_PACKS: StarterPackConfig[] = [
+  {
+    key: "fashion_tailoring",
+    label: "Fashion Design & Tailoring",
+    shortLabel: "Fashion & Tailoring",
+    examples: "Bespoke outfits, Aso-Ebi, fittings & alterations",
+    category: "CUSTOM_ORDERS",
+    workLabel: "Orders",
+    defaultBillingMode: "ON_ACCEPT",
+    presets: [
+      { id: "preset-fd-1", label: "Custom Outfit Sewing", description: "Bespoke outfit sewing (tailored to client measurements)", unitPricePence: 3500000 },
+      { id: "preset-fd-2", label: "Fabric & Lining", description: "Aso-oke, lace, ankara fabric, lining & trims", unitPricePence: 2000000 },
+      { id: "preset-fd-3", label: "Alterations & Fitting", description: "Resizing, hemming & final silhouette adjustments", unitPricePence: 800000 },
+      { id: "preset-fd-4", label: "Express Tailoring", description: "Priority turnaround & rush sewing fee", unitPricePence: 1000000 },
+    ],
+  },
+  {
+    key: "laundry_cleaning",
+    label: "Laundry & Dry Cleaning",
+    shortLabel: "Laundry & Dry Clean",
+    examples: "Wash & fold, wash & iron, dry cleaning & duvets",
+    category: "CUSTOM_ORDERS",
+    workLabel: "Orders",
+    defaultBillingMode: "ON_COMPLETE",
+    presets: [
+      { id: "preset-ld-1", label: "Wash & Fold (Standard Bag)", description: "Sorted machine wash, tumble dry & neat fold", unitPricePence: 500000 },
+      { id: "preset-ld-2", label: "Wash & Iron Bundle", description: "Wash, starch & steam press (shirts, trousers & daily wear)", unitPricePence: 800000 },
+      { id: "preset-ld-3", label: "Suit / Native Dry Cleaning", description: "Gentle dry clean & crisp steam press for agbada, kaftan or suit", unitPricePence: 450000 },
+      { id: "preset-ld-4", label: "Duvet & Bedding Wash", description: "Deep wash, sanitize & dry clean for duvet / bedsheets", unitPricePence: 600000 },
+      { id: "preset-ld-5", label: "Express 24h Service", description: "Same-day / next-day priority laundry turnaround", unitPricePence: 300000 },
+    ],
+  },
+  {
+    key: "baking_cakes",
+    label: "Baking & Custom Cakes",
+    shortLabel: "Baking & Cakes",
+    examples: "Birthday cakes, pastries, treat boxes & setups",
+    category: "CUSTOM_ORDERS",
+    workLabel: "Orders",
+    defaultBillingMode: "ON_ACCEPT",
+    presets: [
+      { id: "preset-bk-1", label: "Custom Celebration Cake", description: "Made-to-order frosted cake (custom flavor & theme)", unitPricePence: 4500000 },
+      { id: "preset-bk-2", label: "Cupcakes / Treat Box", description: "Box of 12 assorted gourmet cupcakes & pastries", unitPricePence: 1500000 },
+      { id: "preset-bk-3", label: "Topper & Special Decor", description: "Acrylic topper, edible prints & floral accents", unitPricePence: 500000 },
+      { id: "preset-bk-4", label: "Dispatch & Handling", description: "Chilled careful cake delivery", unitPricePence: 400000 },
+    ],
+  },
+  {
+    key: "crochet_crafts",
+    label: "Crocheting & Handmade",
+    shortLabel: "Crochet & Crafts",
+    examples: "Crochet pieces, wigs, resin, beads & gifts",
+    category: "CUSTOM_ORDERS",
+    workLabel: "Orders",
+    defaultBillingMode: "ON_ACCEPT",
+    presets: BUSINESS_CATEGORY_CONFIGS.CUSTOM_ORDERS.starterPresets,
+  },
+  {
+    key: "freelance_creative",
+    label: "Freelance & Creative Studio",
+    shortLabel: "Freelance & Creative",
+    examples: "Design, photography, media, web & consulting",
+    category: "FREELANCE",
+    workLabel: "Projects",
+    defaultBillingMode: "ON_COMPLETE",
+    presets: BUSINESS_CATEGORY_CONFIGS.FREELANCE.starterPresets,
+  },
+  {
+    key: "trades_repairs",
+    label: "Trades & Home Repairs",
+    shortLabel: "Trades & Repairs",
+    examples: "Solar, electrical, plumbing, AC & carpentry",
+    category: "TRADES",
+    workLabel: "Jobs",
+    defaultBillingMode: "ON_COMPLETE",
+    presets: BUSINESS_CATEGORY_CONFIGS.TRADES.starterPresets,
+  },
+  {
+    key: "general_services",
+    label: "General Service Business",
+    shortLabel: "General Services",
+    examples: "Events, beauty, tutoring, wellness & services",
+    category: "GENERAL",
+    workLabel: "Orders & Jobs",
+    defaultBillingMode: "ON_COMPLETE",
+    presets: BUSINESS_CATEGORY_CONFIGS.GENERAL.starterPresets,
+  },
+];
+
+export function getStarterPackConfig(packKey?: string | null): StarterPackConfig | null {
+  if (!packKey) return null;
+  return STARTER_PACKS.find((p) => p.key === packKey) || null;
 }
 

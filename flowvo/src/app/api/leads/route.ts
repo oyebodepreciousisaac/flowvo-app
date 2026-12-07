@@ -7,7 +7,15 @@ import { isSameOrigin } from "@/lib/security";
 const createLeadSchema = z.object({
   customerName: z.string().trim().min(2, "Customer name is required").max(120),
   phone: z.string().trim().min(5, "Phone number is required").max(40),
-  email: z.string().trim().email("A valid email address is required"),
+  email: z
+    .string()
+    .trim()
+    .optional()
+    .default("")
+    .refine(
+      (val) => val === "" || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val),
+      "Please enter a valid email address"
+    ),
   serviceType: z.string().trim().min(2, "Service or item requested is required").max(150),
   description: z.string().trim().min(3, "Please enter a brief note or description").max(2000),
   source: z.string().trim().max(80).optional().nullable(),

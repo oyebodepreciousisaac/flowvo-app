@@ -61,6 +61,12 @@ export function getSafeHttpUrl(url: string | null | undefined): string | null {
   return null;
 }
 
+export function hasUsableEmail(email: string | null | undefined): boolean {
+  if (!email || typeof email !== "string") return false;
+  const trimmed = email.trim();
+  return trimmed.length > 3 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed);
+}
+
 export function getSafeLogoSrc(url: string | null | undefined): string | null {
   if (!url || typeof url !== "string") return null;
   const trimmed = url.trim();

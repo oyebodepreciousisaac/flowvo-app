@@ -4,17 +4,20 @@ import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import { X, Plus, AlertCircle, Loader2, CheckCircle2 } from "lucide-react";
 import { enqueueOfflineAction } from "@/lib/offline-queue";
+import type { ServicePreset } from "@/lib/business-presets";
 
 interface NewLeadModalProps {
   triggerLabel?: string;
   triggerClassName?: string;
   redirectOnSuccess?: boolean;
+  presets?: ServicePreset[];
 }
 
 export function NewLeadModal({
   triggerLabel = "New Request",
   triggerClassName = "inline-flex items-center justify-center gap-1.5 px-4 h-10 bg-[var(--color-primary)] hover:bg-[var(--color-primary-hover)] text-white text-xs font-semibold rounded-[var(--radius-md)] shadow-xs transition-colors cursor-pointer",
   redirectOnSuccess = false,
+  presets = [],
 }: NewLeadModalProps) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -191,18 +194,41 @@ export function NewLeadModal({
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider mb-1">
-                    Email *
+                    Email <span className="font-normal normal-case text-[var(--color-text-muted)]">(Optional)</span>
                   </label>
                   <input
                     type="email"
-                    required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder="customer@example.com"
+                    placeholder="Optional (for email quotes)"
                     className="w-full h-11 px-3 text-sm rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text)] focus:outline-none focus:border-[var(--color-border-focus)]"
                   />
                 </div>
               </div>
+
+              {presets.length > 0 && (
+                <div className="space-y-1.5">
+                  <span className="block text-[11px] font-semibold text-[var(--color-text-muted)] uppercase tracking-wider">
+                    Quick-pick from your price list
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {presets.slice(0, 8).map((preset) => (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => setServiceType(preset.label)}
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors cursor-pointer ${
+                          serviceType === preset.label
+                            ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white"
+                            : "border-[var(--color-border)] bg-[var(--color-surface-muted)]/60 text-[var(--color-text-secondary)] hover:border-[var(--color-primary)] hover:text-[var(--color-primary)]"
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
@@ -214,7 +240,7 @@ export function NewLeadModal({
                     required
                     value={serviceType}
                     onChange={(e) => setServiceType(e.target.value)}
-                    placeholder="e.g. Custom Crochet Set"
+                    placeholder="e.g. Bespoke Outfit, Wash & Iron..."
                     className="w-full h-11 px-3 text-sm rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text)] focus:outline-none focus:border-[var(--color-border-focus)]"
                   />
                 </div>

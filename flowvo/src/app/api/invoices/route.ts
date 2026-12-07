@@ -18,7 +18,15 @@ const lineItemSchema = z.object({
 const createInvoiceSchema = z.object({
   leadId: z.string().optional().nullable(),
   customerName: z.string().trim().min(2, "Customer name is required").max(120),
-  customerEmail: z.string().trim().email("A valid customer email is required"),
+  customerEmail: z
+    .string()
+    .trim()
+    .optional()
+    .default("")
+    .refine(
+      (val) => val === "" || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val),
+      "Please enter a valid customer email address"
+    ),
   currency: z
     .string()
     .max(6)

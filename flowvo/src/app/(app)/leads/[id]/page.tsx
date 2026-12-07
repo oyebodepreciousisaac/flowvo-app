@@ -128,13 +128,20 @@ export default async function LeadDetailPage({ params }: PageProps) {
 
               <div>
                 <span className="block text-xs text-[var(--color-text-muted)] mb-1">Email Address</span>
-                <a
-                  href={`mailto:${lead.email}`}
-                  className="inline-flex items-center gap-2 font-medium text-[var(--color-text)] hover:text-[var(--color-primary)] transition-colors truncate max-w-full"
-                >
-                  <Mail className="w-4 h-4 text-[var(--color-text-muted)]" />
-                  <span className="truncate">{lead.email}</span>
-                </a>
+                {lead.email ? (
+                  <a
+                    href={`mailto:${lead.email}`}
+                    className="inline-flex items-center gap-2 font-medium text-[var(--color-text)] hover:text-[var(--color-primary)] transition-colors truncate max-w-full"
+                  >
+                    <Mail className="w-4 h-4 text-[var(--color-text-muted)]" />
+                    <span className="truncate">{lead.email}</span>
+                  </a>
+                ) : (
+                  <span className="inline-flex items-center gap-2 text-xs text-[var(--color-text-muted)] italic">
+                    <Mail className="w-4 h-4" />
+                    <span>No email (WhatsApp / Phone only)</span>
+                  </span>
+                )}
               </div>
 
               <div>

@@ -158,8 +158,9 @@ export function DirectInvoiceEditor({
       setErrorMsg("Please enter the customer name.");
       return;
     }
-    if (!customerEmail.includes("@")) {
-      setErrorMsg("Please enter a valid customer email address.");
+    const trimmedEmail = customerEmail.trim();
+    if (trimmedEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      setErrorMsg("Please enter a valid customer email address or leave it blank.");
       return;
     }
 
@@ -244,14 +245,13 @@ export function DirectInvoiceEditor({
           </div>
           <div>
             <label className="block text-xs font-semibold text-[var(--color-text-secondary)] uppercase mb-1">
-              Customer Email *
+              Customer Email <span className="font-normal normal-case text-[var(--color-text-muted)]">(Optional)</span>
             </label>
             <input
               type="email"
-              required
               value={customerEmail}
               onChange={(e) => setCustomerEmail(e.target.value)}
-              placeholder="customer@example.com"
+              placeholder="Optional — needed only to email invoice"
               className="w-full h-11 px-3 text-sm rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text)] focus:outline-none focus:border-[var(--color-border-focus)]"
             />
           </div>

@@ -4,12 +4,14 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { Receipt, Share2, Check } from "lucide-react";
 import { NewLeadModal } from "@/app/(app)/leads/NewLeadModal";
+import type { ServicePreset } from "@/lib/business-presets";
 
 interface DashboardQuickActionsProps {
   businessSlug: string;
+  presets?: ServicePreset[];
 }
 
-export function DashboardQuickActions({ businessSlug }: DashboardQuickActionsProps) {
+export function DashboardQuickActions({ businessSlug, presets = [] }: DashboardQuickActionsProps) {
   const [copied, setCopied] = useState(false);
 
   function handleCopyLink() {
@@ -25,6 +27,7 @@ export function DashboardQuickActions({ businessSlug }: DashboardQuickActionsPro
       <NewLeadModal
         triggerLabel="New Request"
         redirectOnSuccess={true}
+        presets={presets}
         triggerClassName="inline-flex items-center justify-center gap-1.5 px-3.5 h-10 bg-[var(--color-primary)] hover:bg-[var(--color-primary-hover)] text-white text-xs font-semibold rounded-[var(--radius-md)] shadow-xs transition-colors cursor-pointer"
       />
       <Link

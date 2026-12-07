@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { hashPassword, createSession, generateSlug } from "@/lib/auth";
 import { strongPasswordSchema } from "@/lib/password";
 import { rateLimit, getClientIp, isSameOrigin } from "@/lib/security";
-import { getCategoryConfig } from "@/lib/business-presets";
+import { getCategoryConfig, getStarterPackConfig } from "@/lib/business-presets";
 
 // 3 registrations per IP per hour — prevents mass account creation
 const REGISTER_LIMIT = 3;
@@ -15,6 +15,7 @@ const registerSchema = z
     businessName: z.string().min(1, "Business name is required").max(100, "Business name must be 100 characters or fewer"),
     email: z.string().email("Invalid email address"),
     businessCategory: z.enum(["GENERAL", "CUSTOM_ORDERS", "FREELANCE", "TRADES"]).optional().default("GENERAL"),
+    starterPack: z.string().max(40).optional().nullable(),
     password: strongPasswordSchema,
     confirmPassword: z.string(),
   })
@@ -48,8 +49,12 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const { businessName, email, password, businessCategory } = parsed.data;
-    const categoryConfig = getCategoryConfig(businessCategory);
+    const { businessName, email, password, businessCategory, starterPack } = parsed.data;
+    const packConfig = getStarterPackConfig(starterPack);
+    const categoryConfig = getCategoryConfig(packConfig?.category || businessCategory);
+    const initialWorkLabel = packConfig?.workLabel || categoryConfig.defaultWorkLabel;
+    const initialBillingMode = packConfig?.defaultBillingMode || categoryConfig.defaultBillingMode;
+    const initialPresets = packConfig?.presets || categoryConfig.starterPresets;
 
     const existingUser = await prisma.user.findUnique({
       where: { email: email.toLowerCase() },
@@ -76,9 +81,9 @@ export async function POST(request: NextRequest) {
           paymentGateway: "PAYSTACK",
           paymentsEnabled: true,
           businessCategory: categoryConfig.key,
-          workLabel: categoryConfig.defaultWorkLabel,
-          defaultBillingMode: categoryConfig.defaultBillingMode,
-          servicePresets: JSON.stringify(categoryConfig.starterPresets),
+          workLabel: initialWorkLabel,
+          defaultBillingMode: initialBillingMode,
+          servicePresets: JSON.stringify(initialPresets),
         },
       });
 

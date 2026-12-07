@@ -5,6 +5,7 @@ import { sendEmail } from "@/lib/email";
 import { quoteEmailHtml, quoteEmailText, LineItem } from "@/lib/email-templates/quote-email";
 import { getCanonicalOrigin, isSameOrigin } from "@/lib/security";
 import { formatAmount } from "@/lib/currency";
+import { hasUsableEmail } from "@/lib/invoice-format";
 
 export async function POST(
   request: NextRequest,
@@ -51,6 +52,13 @@ export async function POST(
     }
   } catch {
     // No body or not JSON, default to email
+  }
+
+  if (channel !== "whatsapp" && !hasUsableEmail(quote.lead.email)) {
+    return NextResponse.json(
+      { error: "This customer does not have an email address. Send via WhatsApp or copy the quote link instead." },
+      { status: 400 }
+    );
   }
 
   // Parse line items

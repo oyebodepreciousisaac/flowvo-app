@@ -7,6 +7,7 @@ export {
   formatDisplayPaymentReference,
   getInvoiceDocumentTypeLabel,
   getEffectiveInvoiceStatus,
+  hasUsableEmail,
 } from "./invoice-format";
 
 /**

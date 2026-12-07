@@ -23,11 +23,13 @@ import { SUPPORTED_COUNTRIES, SUPPORTED_CURRENCIES, formatAmount } from "@/lib/c
 import { cleanNotesText } from "@/lib/bank-details";
 import {
   BUSINESS_CATEGORY_CONFIGS,
+  STARTER_PACKS,
   normalizeBillingMode,
   parseServicePresets,
   type BusinessCategory,
   type BillingMode,
   type ServicePreset,
+  type StarterPackKey,
 } from "@/lib/business-presets";
 
 export type SectionKey = "identity" | "catalog" | "payments" | "booking" | "automation";
@@ -414,10 +416,13 @@ export function BusinessProfileForm({
     setDefaultBillingMode(cfg.defaultBillingMode);
   }
 
-  function handleLoadStarterPresets() {
-    const cfg = BUSINESS_CATEGORY_CONFIGS[businessCategory];
+  function handleLoadStarterPresets(packKey?: StarterPackKey) {
+    const pack = packKey ? STARTER_PACKS.find((p) => p.key === packKey) : null;
+    const sourcePresets = pack
+      ? pack.presets
+      : BUSINESS_CATEGORY_CONFIGS[businessCategory].starterPresets;
     setPresets(
-      cfg.starterPresets.map((p) => ({
+      sourcePresets.map((p) => ({
         id: `${p.id}-${Date.now()}`,
         label: p.label,
         description: p.description,
@@ -971,17 +976,34 @@ export function BusinessProfileForm({
 
         {isSectionOpen("catalog") && (
           <div className={`px-4 sm:px-6 pb-6 ${activeSection ? "pt-5" : "pt-4 border-t border-[var(--color-border)]"} space-y-4`}>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-xs text-[var(--color-text-secondary)]">
-                Your saved items appear as 1-tap presets when building quotes or direct invoices.
-              </p>
-              <button
-                type="button"
-                onClick={handleLoadStarterPresets}
-                className="text-xs font-semibold text-[var(--color-primary)] hover:underline cursor-pointer"
-              >
-                Reset to {activeCatConfig.shortName} starters
-              </button>
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs text-[var(--color-text-secondary)]">
+                  Your saved items appear as 1-tap presets when building quotes, requests, or direct invoices.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => handleLoadStarterPresets()}
+                  className="text-xs font-semibold text-[var(--color-primary)] hover:underline cursor-pointer"
+                >
+                  Reset to {activeCatConfig.shortName} starters
+                </button>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] font-medium text-[var(--color-text-muted)] mr-1">
+                  Load industry pack:
+                </span>
+                {STARTER_PACKS.map((pack) => (
+                  <button
+                    key={pack.key}
+                    type="button"
+                    onClick={() => handleLoadStarterPresets(pack.key)}
+                    className="px-2.5 py-1 rounded-full text-[11px] font-semibold border border-[var(--color-border)] bg-[var(--color-surface)] hover:border-[var(--color-primary)] hover:text-[var(--color-primary)] text-[var(--color-text-secondary)] transition-colors cursor-pointer"
+                  >
+                    {pack.shortLabel}
+                  </button>
+                ))}
+              </div>
             </div>
 
             <div className="space-y-2.5">

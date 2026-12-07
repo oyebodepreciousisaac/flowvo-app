@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { sendEmail } from "@/lib/email";
 import { leadAcknowledgementHtml, leadAcknowledgementText } from "@/lib/email-templates/lead-ack";
 import { escapeHtml, rateLimit, getClientIp } from "@/lib/security";
+import { hasUsableEmail } from "@/lib/invoice-format";
 import { sendPushNotificationToBusiness } from "@/lib/web-push";
 
 // ─── Rate limit: max 3 submissions per IP per hour per business
@@ -15,7 +16,15 @@ const enquirySchema = z.object({
   firstName:   z.string().min(1, "First name is required").max(80),
   lastName:    z.string().min(1, "Last name is required").max(80),
   phone:       z.string().min(6, "Phone number is required").max(30),
-  email:       z.string().email("A valid email is required"),
+  email:       z
+    .string()
+    .trim()
+    .optional()
+    .default("")
+    .refine(
+      (val) => val === "" || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val),
+      "Please enter a valid email address"
+    ),
   serviceType: z.string().min(1, "Service type is required").max(120),
   description: z.string().min(10, "Please give a brief description (at least 10 characters)").max(2000),
   source:      z.string().max(80).optional(),
@@ -136,20 +145,22 @@ export async function POST(
     },
   });
 
+  const customerHasEmail = hasUsableEmail(email);
+
   // Notify business owner via email & background Web Push
   const safeCustomerName = escapeHtml(customerName);
   const safeServiceType = escapeHtml(serviceType);
   const safeDescription = escapeHtml(description);
   const safePhone = escapeHtml(phone);
-  const safeEmail = escapeHtml(email);
+  const safeEmail = customerHasEmail ? escapeHtml(email) : "Not provided";
 
   void sendEmail({
     to: business.email,
-    replyTo: email,
+    ...(customerHasEmail ? { replyTo: email } : {}),
     fromName: "Settlevo",
     subject: `New customer request from ${customerName} — ${serviceType}`,
     html: `<p><strong>${safeCustomerName}</strong> sent a new request on Settlevo for <strong>${safeServiceType}</strong>.</p><p>${safeDescription}</p><p>Phone: ${safePhone}<br/>Email: ${safeEmail}</p>`,
-    text: `${customerName} sent a new request for ${serviceType}: ${description} (Phone: ${phone}, Email: ${email})`,
+    text: `${customerName} sent a new request for ${serviceType}: ${description} (Phone: ${phone}, Email: ${customerHasEmail ? email : "Not provided"})`,
   }).catch(() => {});
 
   void sendPushNotificationToBusiness(business.id, {
@@ -159,27 +170,29 @@ export async function POST(
     tag: `lead-${lead.id}`,
   });
 
-  // Send acknowledgement email
-  const emailResult = await sendEmail({
-    to:       email,
-    replyTo:  business.email,
-    subject:  `We've received your enquiry — ${business.name}`,
-    html:     leadAcknowledgementHtml({ firstName, businessName: business.name, serviceType }),
-    text:     leadAcknowledgementText({ firstName, businessName: business.name, serviceType }),
-  });
+  if (customerHasEmail) {
+    // Send acknowledgement email
+    const emailResult = await sendEmail({
+      to:       email,
+      replyTo:  business.email,
+      subject:  `We've received your enquiry — ${business.name}`,
+      html:     leadAcknowledgementHtml({ firstName, businessName: business.name, serviceType }),
+      text:     leadAcknowledgementText({ firstName, businessName: business.name, serviceType }),
+    });
 
-  // Log email result
-  await prisma.activityLog.create({
-    data: {
-      businessId: business.id,
-      leadId:     lead.id,
-      entityType: "lead",
-      entityId:   lead.id,
-      eventType:  emailResult.success ? "ack.sent" : "ack.failed",
-      status:     emailResult.success ? "SUCCESS" : "FAILURE",
-      detail:     emailResult.success ? null : emailResult.error,
-    },
-  });
+    // Log email result
+    await prisma.activityLog.create({
+      data: {
+        businessId: business.id,
+        leadId:     lead.id,
+        entityType: "lead",
+        entityId:   lead.id,
+        eventType:  emailResult.success ? "ack.sent" : "ack.failed",
+        status:     emailResult.success ? "SUCCESS" : "FAILURE",
+        detail:     emailResult.success ? null : emailResult.error,
+      },
+    });
+  }
 
   return NextResponse.json({ ok: true, leadId: lead.id }, { status: 201 });
 }

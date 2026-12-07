@@ -7,7 +7,7 @@ import { invoiceEmailHtml, invoiceEmailText } from "@/lib/email-templates/invoic
 import { parseBusinessBankDetails } from "@/lib/bank-details";
 import { LineItem } from "@/lib/email-templates/quote-email";
 import { formatAmount } from "@/lib/currency";
-import { generateInvoiceToken, getPublicInvoicePath } from "@/lib/invoice";
+import { generateInvoiceToken, getPublicInvoicePath, hasUsableEmail } from "@/lib/invoice";
 import { initializePaystackTransaction, getEffectivePaystackSecretKey } from "@/lib/paystack";
 import { createStripeCheckoutSession, getEffectiveStripeSecretKey } from "@/lib/stripe";
 
@@ -47,6 +47,27 @@ export async function POST(
     );
   }
 
+  let channel = "email";
+  try {
+    const body = await request.json();
+    if (body?.channel === "whatsapp") {
+      channel = "whatsapp";
+    }
+  } catch {
+    // No body or not JSON, default to email
+  }
+
+  if (channel !== "whatsapp" && !hasUsableEmail(invoice.customerEmail)) {
+    return NextResponse.json(
+      { error: "This customer does not have an email address. Send via WhatsApp or copy the invoice link instead." },
+      { status: 400 }
+    );
+  }
+
+  const gatewayCustomerEmail = hasUsableEmail(invoice.customerEmail)
+    ? invoice.customerEmail
+    : invoice.business.email;
+
   const ensuredInvoiceToken = invoice.invoiceToken || generateInvoiceToken();
   const publicPath = getPublicInvoicePath({ id: invoice.id, invoiceToken: ensuredInvoiceToken });
   const currency = (invoice.currency || invoice.business.currency || "NGN").toUpperCase();
@@ -68,7 +89,7 @@ export async function POST(
           const subaccountCode = invoice.business.paystackSubaccountCode || undefined;
           const initRes = await initializePaystackTransaction({
             secretKey: paystackKey,
-            email: invoice.customerEmail,
+            email: gatewayCustomerEmail,
             amountInKobo: invoice.total,
             currency,
             reference: ref,
@@ -96,7 +117,7 @@ export async function POST(
         try {
           const sessionRes = await createStripeCheckoutSession({
             secretKey: stripeKey,
-            customerEmail: invoice.customerEmail,
+            customerEmail: gatewayCustomerEmail,
             amountInCents: invoice.total,
             currency,
             invoiceNumber: invoice.invoiceNumber,
@@ -117,16 +138,6 @@ export async function POST(
         }
       }
     }
-  }
-
-  let channel = "email";
-  try {
-    const body = await request.json();
-    if (body?.channel === "whatsapp") {
-      channel = "whatsapp";
-    }
-  } catch {
-    // No body or not JSON, default to email
   }
 
   let lineItems: LineItem[] = [];

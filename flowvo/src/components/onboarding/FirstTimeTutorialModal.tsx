@@ -40,26 +40,26 @@ const STEPS: TutorialStep[] = [
   },
   {
     badge: "Step 2 of 4 • Requests",
-    title: "Save every customer enquiry",
+    title: "Save walk-ins & DMs in seconds",
     description:
-      "Share your Request Link in your Instagram or WhatsApp bio, or tap '+ New Request' on Home whenever someone sends you a DM.",
-    tip: "Write down what they want, colors, measurements, or notes once so nothing gets forgotten.",
+      "Share your Request Link in your Instagram or WhatsApp bio, or tap '+ New Request' anytime. Phone number alone works great — customer email is completely optional.",
+    tip: "Tap items from your price list (Fashion, Laundry, Trades & more) and write measurements or specs once.",
     icon: Users,
   },
   {
     badge: "Step 3 of 4 • Quotes & Splits",
     title: "Send clear prices & payment splits",
     description:
-      "Pick items from your saved price list and send 1 clean quote link. Choose whether the customer pays 100% upfront, after completion, or splits into a custom deposit (like 80/20 or 70/30).",
+      "Pick items from your saved price list and send 1 clean quote link by WhatsApp or email. Choose full upfront, pay on completion, or split deposits (like 70/30 or 80/20).",
     tip: "Your customer accepts on their phone with zero login required.",
     icon: FileText,
   },
   {
     badge: "Step 4 of 4 • Work & Money",
-    title: "Track work and get paid",
+    title: "Track work and issue crisp 1-page receipts",
     description:
-      "Accepted quotes move straight into your active work list. Customers can pay via Paystack card/transfer or send to your bank account and upload their receipt.",
-    tip: "Check Home anytime to see money paid, money waiting, and overdue reminders.",
+      "Accepted quotes flow straight into your order board. Customers pay online or by bank transfer, and both of you get clean single-page PDF invoices and receipts.",
+    tip: "Load or customize your industry price list anytime under Settings > Catalog.",
     icon: Receipt,
   },
 ];

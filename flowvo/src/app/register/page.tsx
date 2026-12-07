@@ -10,7 +10,9 @@ import { SettlevoLogo } from "@/components/brand/SettlevoLogo";
 import { checkPasswordStrength } from "@/lib/password";
 import {
   BUSINESS_CATEGORY_CONFIGS,
+  STARTER_PACKS,
   type BusinessCategory,
+  type StarterPackKey,
 } from "@/lib/business-presets";
 
 // ─── Password Strength Meter ──────────────────────────────────────────────────
@@ -85,6 +87,7 @@ export default function RegisterPage() {
 
   const [businessName, setBusinessName] = useState("");
   const [businessCategory, setBusinessCategory] = useState<BusinessCategory>("GENERAL");
+  const [starterPack, setStarterPack] = useState<StarterPackKey | "">("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -119,7 +122,14 @@ export default function RegisterPage() {
       const res = await fetch("/api/auth/register", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ businessName, businessCategory, email, password, confirmPassword }),
+        body: JSON.stringify({
+          businessName,
+          businessCategory,
+          starterPack: starterPack || null,
+          email,
+          password,
+          confirmPassword,
+        }),
       });
 
       const data = await res.json();
@@ -184,7 +194,13 @@ export default function RegisterPage() {
                     <button
                       key={cat.key}
                       type="button"
-                      onClick={() => setBusinessCategory(cat.key)}
+                      onClick={() => {
+                        setBusinessCategory(cat.key);
+                        setStarterPack((prev) => {
+                          const current = STARTER_PACKS.find((p) => p.key === prev);
+                          return current && current.category === cat.key ? prev : "";
+                        });
+                      }}
                       className={`text-left p-3 rounded-[var(--radius-md)] border transition-all cursor-pointer ${
                         active
                           ? "border-[var(--color-primary)] bg-[var(--color-primary-subtle)] ring-1 ring-[var(--color-primary)]"
@@ -200,6 +216,42 @@ export default function RegisterPage() {
                     </button>
                   );
                 })}
+              </div>
+
+              {/* Quick Starter Price List Focus */}
+              <div className="pt-1 space-y-1.5">
+                <span className="block text-[11px] font-medium text-[var(--color-text-secondary)]">
+                  Optional: pre-load a ready-made price list
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {STARTER_PACKS.filter((p) =>
+                    ["fashion_tailoring", "laundry_cleaning", "baking_cakes", "crochet_crafts"].includes(p.key) ||
+                    p.category === businessCategory
+                  ).map((pack) => {
+                    const selected = starterPack === pack.key;
+                    return (
+                      <button
+                        key={pack.key}
+                        type="button"
+                        onClick={() => {
+                          if (selected) {
+                            setStarterPack("");
+                          } else {
+                            setStarterPack(pack.key);
+                            setBusinessCategory(pack.category);
+                          }
+                        }}
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors cursor-pointer ${
+                          selected
+                            ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white"
+                            : "border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text-secondary)] hover:border-[var(--color-primary)]"
+                        }`}
+                      >
+                        {pack.shortLabel}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
               <p className="text-[11px] text-[var(--color-text-muted)]">
                 Customizes your quote presets &amp; labels — you can change this anytime in Settings.

@@ -8,7 +8,7 @@ import { getEffectivePaystackSecretKey, initializePaystackTransaction, verifyPay
 import { getEffectiveStripeSecretKey, createStripeCheckoutSession, retrieveStripeCheckoutSession } from "@/lib/stripe";
 import { decryptField, getCanonicalOrigin } from "@/lib/security";
 import { sendPushNotificationToBusiness } from "@/lib/web-push";
-import { getPublicInvoicePath } from "@/lib/invoice";
+import { getPublicInvoicePath, hasUsableEmail } from "@/lib/invoice";
 
 export async function processInvoicePaymentSuccess({
   invoiceId,
@@ -86,6 +86,10 @@ export async function processInvoicePaymentSuccess({
     url: `/invoices/${invoice.id}`,
     tag: `invoice-paid-${invoice.id}`,
   });
+
+  if (!hasUsableEmail(invoice.customerEmail)) {
+    return { ok: true, invoice: updatedInvoice };
+  }
 
   // Review request trigger (Slice 6)
   let reviewRequest = invoice.reviewRequests[0];
@@ -266,6 +270,7 @@ export async function generateInvoicePaymentLink({
   };
   business: {
     id: string;
+    email?: string | null;
     currency?: string;
     paymentsEnabled?: boolean;
     paymentGateway?: string;
@@ -295,6 +300,9 @@ export async function generateInvoicePaymentLink({
 
   const defaultViewPath = getPublicInvoicePath(invoice);
   const safeOrigin = getCanonicalOrigin(origin);
+  const gatewayCustomerEmail = hasUsableEmail(invoice.customerEmail)
+    ? invoice.customerEmail
+    : business.email || "noreply@settlevo.app";
 
   if (gateway === "PAYSTACK" || (!business.paymentGateway && currency === "NGN")) {
     const customPaystackKey = business.paystackSecretKey
@@ -307,7 +315,7 @@ export async function generateInvoicePaymentLink({
         const subaccountCode = business.paystackSubaccountCode || undefined;
         const initRes = await initializePaystackTransaction({
           secretKey: paystackKey,
-          email: invoice.customerEmail,
+          email: gatewayCustomerEmail,
           amountInKobo: invoice.total,
           currency,
           reference: ref,
@@ -338,7 +346,7 @@ export async function generateInvoicePaymentLink({
       try {
         const sessionRes = await createStripeCheckoutSession({
           secretKey: stripeKey,
-          customerEmail: invoice.customerEmail,
+          customerEmail: gatewayCustomerEmail,
           amountInCents: invoice.total,
           currency,
           invoiceNumber: invoice.invoiceNumber,

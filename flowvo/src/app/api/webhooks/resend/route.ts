@@ -129,13 +129,13 @@ export async function POST(request: NextRequest) {
     let recipients: string[] = [];
 
     if (Array.isArray(data.to)) {
-      recipients = data.to.map((e: string) => String(e).trim().toLowerCase()).filter(Boolean);
+      recipients = data.to.map((e: string) => String(e).trim().toLowerCase()).filter((e: string) => e.includes("@"));
     } else if (typeof data.to === "string") {
-      recipients = [data.to.trim().toLowerCase()].filter(Boolean);
+      recipients = [data.to.trim().toLowerCase()].filter((e) => e.includes("@"));
     } else if (typeof data.recipient === "string") {
-      recipients = [data.recipient.trim().toLowerCase()].filter(Boolean);
+      recipients = [data.recipient.trim().toLowerCase()].filter((e) => e.includes("@"));
     } else if (typeof body.recipient === "string") {
-      recipients = [body.recipient.trim().toLowerCase()].filter(Boolean);
+      recipients = [body.recipient.trim().toLowerCase()].filter((e) => e.includes("@"));
     }
 
     const tagsObj =

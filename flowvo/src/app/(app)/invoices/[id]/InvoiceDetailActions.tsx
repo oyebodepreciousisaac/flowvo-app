@@ -450,7 +450,14 @@ export function InvoiceDetailActions({
               </h3>
               <div className="mt-3 p-3 bg-[var(--color-surface-muted)] rounded-[var(--radius-md)] border border-[var(--color-border)] text-xs space-y-1.5">
                 <div>Total amount: <strong className="font-semibold text-[var(--color-text)]">{totalFormatted}</strong></div>
-                <div>• <strong>Email:</strong> Sent to <span className="font-semibold text-[var(--color-text)]">{customerEmail}</span></div>
+                <div>
+                  • <strong>Email:</strong>{" "}
+                  {customerEmail ? (
+                    <>Sent to <span className="font-semibold text-[var(--color-text)]">{customerEmail}</span></>
+                  ) : (
+                    <span className="text-[var(--color-text-muted)] italic">No customer email — use WhatsApp or Copy Link</span>
+                  )}
+                </div>
                 {customerPhone && (
                   <div>• <strong>WhatsApp:</strong> Opens chat to <span className="font-semibold text-emerald-700">{customerPhone}</span></div>
                 )}
@@ -458,7 +465,7 @@ export function InvoiceDetailActions({
               </div>
             </div>
 
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-[var(--color-border)]">
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-[var(--color-border)]">
               <button
                 type="button"
                 disabled={loading}
@@ -467,15 +474,30 @@ export function InvoiceDetailActions({
               >
                 Cancel
               </button>
-              <button
-                type="button"
-                disabled={loading}
-                onClick={handleSendInvoice}
-                className="inline-flex items-center gap-1.5 px-4 h-10 bg-[var(--color-primary)] hover:bg-[var(--color-primary-hover)] text-white text-xs font-semibold rounded-[var(--radius-md)] shadow-sm disabled:opacity-50 cursor-pointer"
-              >
-                <Send className="w-3.5 h-3.5" />
-                <span>{loading ? "Sending..." : "Confirm & send"}</span>
-              </button>
+              {customerEmail ? (
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={handleSendInvoice}
+                  className="inline-flex items-center gap-1.5 px-4 h-10 bg-[var(--color-primary)] hover:bg-[var(--color-primary-hover)] text-white text-xs font-semibold rounded-[var(--radius-md)] shadow-sm disabled:opacity-50 cursor-pointer"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  <span>{loading ? "Sending..." : "Confirm & send"}</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={async () => {
+                    setShowSendModal(false);
+                    await handleSendWhatsAppOnly();
+                  }}
+                  className="inline-flex items-center gap-1.5 px-4 h-10 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-[var(--radius-md)] shadow-sm disabled:opacity-50 cursor-pointer"
+                >
+                  <MessageCircle className="w-3.5 h-3.5" />
+                  <span>{loading ? "Preparing..." : whatsappUrl ? "Send via WhatsApp" : "Mark as Sent"}</span>
+                </button>
+              )}
             </div>
           </div>
         </div>

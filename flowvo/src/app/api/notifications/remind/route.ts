@@ -4,7 +4,7 @@ import { getCurrentSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getCanonicalOrigin, isSameOrigin } from "@/lib/security";
 import { formatAmount } from "@/lib/currency";
-import { getPublicInvoicePath } from "@/lib/invoice";
+import { getPublicInvoicePath, hasUsableEmail } from "@/lib/invoice";
 import { sendEmail } from "@/lib/email";
 import { parseBusinessBankDetails } from "@/lib/bank-details";
 import { invoiceEmailHtml, invoiceEmailText } from "@/lib/email-templates/invoice-email";
@@ -103,6 +103,13 @@ export async function POST(request: NextRequest) {
       });
 
       return NextResponse.json({ ok: true, channel: "whatsapp", whatsappUrl });
+    }
+
+    if (!hasUsableEmail(invoice.customerEmail)) {
+      return NextResponse.json(
+        { error: "This customer has no email address on file. Use WhatsApp reminder instead." },
+        { status: 400 }
+      );
     }
 
     let lineItems: LineItem[] = [];
@@ -233,6 +240,13 @@ export async function POST(request: NextRequest) {
     });
 
     return NextResponse.json({ ok: true, channel: "whatsapp", whatsappUrl });
+  }
+
+  if (!hasUsableEmail(quote.lead.email)) {
+    return NextResponse.json(
+      { error: "This customer has no email address on file. Use WhatsApp follow-up instead." },
+      { status: 400 }
+    );
   }
 
   const emailRes = await sendEmail({

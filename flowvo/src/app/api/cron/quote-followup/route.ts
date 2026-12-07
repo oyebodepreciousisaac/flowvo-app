@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { sendEmail } from "@/lib/email";
 import { quoteFollowUpHtml, quoteFollowUpText } from "@/lib/email-templates/quote-followup";
 import { getCanonicalOrigin, timingSafeCompare } from "@/lib/security";
+import { hasUsableEmail } from "@/lib/invoice-format";
 
 export async function GET(request: NextRequest) {
   return handleCron(request);
@@ -46,6 +47,7 @@ async function handleCron(request: NextRequest) {
   });
 
   const eligibleQuotes = potentialQuotes.filter((quote) => {
+    if (!hasUsableEmail(quote.lead.email)) return false;
     const delayDays = quote.business.quoteFollowUpDelayDays ?? 3;
     const cutoff = new Date(Date.now() - delayDays * 24 * 60 * 60 * 1000);
     return quote.sentAt && quote.sentAt < cutoff;

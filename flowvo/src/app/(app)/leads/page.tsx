@@ -5,6 +5,7 @@ import { getCurrentSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { CopyButton } from "./CopyButton";
 import { ExternalLink, UserPlus } from "lucide-react";
+import { parseServicePresets } from "@/lib/business-presets";
 import { LeadsView } from "./LeadsView";
 import { NewLeadModal } from "./NewLeadModal";
 
@@ -17,6 +18,7 @@ export default async function LeadsPage() {
   }
 
   const business = session.user.business;
+  const presets = parseServicePresets(business?.servicePresets, business?.businessCategory);
   const rawLeads = await prisma.lead.findMany({
     where: { businessId: business.id },
     orderBy: { createdAt: "desc" },
@@ -52,7 +54,7 @@ export default async function LeadsPage() {
 
         {/* Actions: + New Request & Public Enquiry Link */}
         <div className="flex flex-wrap items-center gap-2">
-          <NewLeadModal triggerLabel="New Request" redirectOnSuccess={false} />
+          <NewLeadModal triggerLabel="New Request" redirectOnSuccess={false} presets={presets} />
           <CopyButton
             text={`/enquiry/${business.slug}`}
             label="Copy form link"
@@ -80,7 +82,7 @@ export default async function LeadsPage() {
             Add your first customer manually from WhatsApp/DM, or share your public request form link.
           </p>
           <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
-            <NewLeadModal triggerLabel="Add Request Manually" redirectOnSuccess={true} />
+            <NewLeadModal triggerLabel="Add Request Manually" redirectOnSuccess={true} presets={presets} />
             <CopyButton
               text={`/enquiry/${business.slug}`}
               label="Copy request form link"

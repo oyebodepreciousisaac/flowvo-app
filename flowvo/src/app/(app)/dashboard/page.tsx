@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { getCurrentSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { formatAmount, calculateMultiCurrencyTotals } from "@/lib/currency";
+import { parseServicePresets } from "@/lib/business-presets";
 import {
   AlertTriangle,
   AlertCircle,
@@ -33,6 +34,7 @@ export default async function DashboardPage() {
   const businessId = session.user.businessId;
   const businessCurrency = (business?.currency || "NGN").toUpperCase();
   const workLabel = business?.workLabel || "Orders & Jobs";
+  const presets = parseServicePresets(business?.servicePresets, business?.businessCategory);
 
   const now = new Date();
   const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
@@ -218,7 +220,7 @@ export default async function DashboardPage() {
             Track what you&apos;re owed, collect payments faster, and see what needs attention.
           </p>
         </div>
-        <DashboardQuickActions businessSlug={business?.slug || ""} />
+        <DashboardQuickActions businessSlug={business?.slug || ""} presets={presets} />
       </div>
 
       {/* 3-Step Setup Checklist (auto-hides once finished) */}
@@ -408,7 +410,7 @@ export default async function DashboardPage() {
               Nothing urgent is waiting right now. Ready to log a customer request or send an invoice?
             </p>
             <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5">
-              <NewLeadModal triggerLabel="Add a Request" redirectOnSuccess={true} />
+              <NewLeadModal triggerLabel="Add a Request" redirectOnSuccess={true} presets={presets} />
               <Link
                 href="/invoices/new"
                 className="inline-flex items-center justify-center gap-1.5 px-4 h-10 bg-[var(--color-surface-muted)] hover:bg-[var(--color-border)] text-[var(--color-text)] rounded-[var(--radius-md)] text-xs font-semibold transition-colors border border-[var(--color-border)]"

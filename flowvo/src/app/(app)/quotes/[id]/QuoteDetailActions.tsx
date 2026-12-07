@@ -350,17 +350,24 @@ export function QuoteDetailActions({
 
             <div className="bg-[var(--color-surface-muted)] rounded-[var(--radius-md)] p-3 text-xs text-[var(--color-text-secondary)] space-y-1.5">
               <div>Total amount: <strong className="font-semibold text-[var(--color-text)]">{totalFormatted}</strong></div>
-              <div>• <strong>Email:</strong> Sent to <span className="font-medium text-[var(--color-primary)]">{customerEmail}</span></div>
+              <div>
+                • <strong>Email:</strong>{" "}
+                {customerEmail ? (
+                  <>Sent to <span className="font-medium text-[var(--color-primary)]">{customerEmail}</span></>
+                ) : (
+                  <span className="text-[var(--color-text-muted)] italic">No customer email — use WhatsApp or Copy Link</span>
+                )}
+              </div>
               {customerPhone && (
                 <div>• <strong>WhatsApp:</strong> Opens chat to <span className="font-medium text-emerald-700">{customerPhone}</span></div>
               )}
             </div>
 
             <p className="text-xs text-[var(--color-text-muted)]">
-              Once sent, the status updates to <strong>SENT</strong> and a 3-day follow-up reminder is scheduled.
+              Once sent, the status updates to <strong>SENT</strong>{customerEmail ? " and a 3-day follow-up reminder is scheduled." : "."}
             </p>
 
-            <div className="pt-3 border-t border-[var(--color-border)] flex items-center justify-end gap-2">
+            <div className="pt-3 border-t border-[var(--color-border)] flex flex-wrap items-center justify-end gap-2">
               <button
                 type="button"
                 disabled={loading}
@@ -369,14 +376,29 @@ export function QuoteDetailActions({
               >
                 Cancel
               </button>
-              <button
-                type="button"
-                disabled={loading}
-                onClick={handleSendQuote}
-                className="px-4 h-10 text-xs font-semibold rounded-[var(--radius-md)] bg-[var(--color-primary)] hover:bg-[var(--color-primary-hover)] text-white disabled:opacity-60 shadow-sm cursor-pointer"
-              >
-                {loading ? "Sending..." : "Send quote"}
-              </button>
+              {customerEmail ? (
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={handleSendQuote}
+                  className="px-4 h-10 text-xs font-semibold rounded-[var(--radius-md)] bg-[var(--color-primary)] hover:bg-[var(--color-primary-hover)] text-white disabled:opacity-60 shadow-sm cursor-pointer"
+                >
+                  {loading ? "Sending..." : "Send quote"}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={async () => {
+                    setShowSendModal(false);
+                    await handleSendWhatsAppOnly();
+                  }}
+                  className="inline-flex items-center gap-1.5 px-4 h-10 text-xs font-semibold rounded-[var(--radius-md)] bg-emerald-600 hover:bg-emerald-700 text-white disabled:opacity-60 shadow-sm cursor-pointer"
+                >
+                  <MessageCircle className="w-3.5 h-3.5" />
+                  <span>{loading ? "Preparing..." : customerPhone ? "Send via WhatsApp" : "Mark as Sent"}</span>
+                </button>
+              )}
             </div>
           </div>
         </div>
