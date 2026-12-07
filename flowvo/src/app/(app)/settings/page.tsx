@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { getSettingsContext } from "./settings-data";
 import { SettingsHashRedirector } from "./SettingsHashRedirector";
+import { LogoutButton } from "@/components/auth/LogoutButton";
 
 export const metadata: Metadata = { title: "Settings — Settlevo" };
 
@@ -140,15 +141,10 @@ export default async function SettingsHubPage() {
 
         {/* Quick Mobile Log Out Access */}
         <div className="pt-2 md:hidden">
-          <form action="/api/auth/logout" method="POST">
-            <button
-              type="submit"
-              className="w-full flex items-center justify-center gap-2 h-11 rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] text-sm font-semibold text-[var(--color-error)] hover:bg-red-50 dark:hover:bg-red-950/20 transition-colors cursor-pointer shadow-2xs"
-            >
-              <LogOut className="w-4 h-4" />
-              <span>Log out</span>
-            </button>
-          </form>
+          <LogoutButton className="w-full flex items-center justify-center gap-2 h-11 rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] text-sm font-semibold text-[var(--color-error)] hover:bg-red-50 dark:hover:bg-red-950/20 transition-colors cursor-pointer shadow-2xs">
+            <LogOut className="w-4 h-4" />
+            <span>Log out</span>
+          </LogoutButton>
         </div>
       </div>
     </div>

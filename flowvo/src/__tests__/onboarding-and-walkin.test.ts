@@ -12,6 +12,7 @@ vi.mock("@/lib/auth", async (importOriginal) => {
   return {
     ...actual,
     getCurrentSession: () => mockGetCurrentSession(),
+    createSession: vi.fn().mockResolvedValue("mock-session-token"),
   };
 });
 
@@ -209,5 +210,63 @@ describe("Walk-in & WhatsApp-First Flows (Optional Customer Email)", () => {
       { params: Promise.resolve({ id: quote.id }) }
     );
     expect(waAttempt.status).toBe(200);
+  });
+
+  it("requires and saves business WhatsApp/phone number during registration", async () => {
+    const { POST: registerHandler } = await import("@/app/api/auth/register/route");
+    const uid = crypto.randomBytes(4).toString("hex");
+    const testIp = `198.51.100.${Math.floor(Math.random() * 200) + 1}`;
+    const testEmail = `reg-phone-${uid}@example.com`;
+
+    const missingPhoneRes = await registerHandler(
+      new NextRequest("http://localhost:3000/api/auth/register", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: "http://localhost:3000",
+          "x-real-ip": testIp,
+        },
+        body: JSON.stringify({
+          businessName: "Phone Check Studio",
+          email: testEmail,
+          businessCategory: "CUSTOM_ORDERS",
+          password: "StrongPassword123!",
+          confirmPassword: "StrongPassword123!",
+        }),
+      })
+    );
+    expect(missingPhoneRes.status).toBe(400);
+
+    const validRes = await registerHandler(
+      new NextRequest("http://localhost:3000/api/auth/register", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: "http://localhost:3000",
+          "x-real-ip": testIp,
+        },
+        body: JSON.stringify({
+          businessName: "Aisha Couture",
+          email: testEmail,
+          phone: "+234 803 555 0199",
+          businessCategory: "CUSTOM_ORDERS",
+          starterPack: "fashion_tailoring",
+          password: "StrongPassword123!",
+          confirmPassword: "StrongPassword123!",
+        }),
+      })
+    );
+    expect(validRes.status).toBe(201);
+
+    const createdUser = await prisma.user.findUnique({
+      where: { email: testEmail },
+      include: { business: true },
+    });
+    expect(createdUser?.business.phone).toBe("+234 803 555 0199");
+    expect(createdUser?.business.notificationPhone).toBe("+234 803 555 0199");
+
+    if (createdUser?.businessId) {
+      await prisma.business.delete({ where: { id: createdUser.businessId } }).catch(() => {});
+    }
   });
 });

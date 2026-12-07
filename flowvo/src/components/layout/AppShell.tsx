@@ -29,7 +29,7 @@ import {
   isPwaInstalled,
   triggerNativeInstall,
 } from "@/lib/pwa";
-import { notifyClearPrivateServiceWorkerCache } from "@/lib/offline-queue";
+import { LogoutButton } from "@/components/auth/LogoutButton";
 
 interface AppShellProps {
   children: React.ReactNode;
@@ -181,19 +181,10 @@ export function AppShell({
                   {user?.business?.name || "Solo Operator"}
                 </p>
               </div>
-              <form
-                action="/api/auth/logout"
-                method="POST"
-                onSubmit={() => notifyClearPrivateServiceWorkerCache()}
-              >
-                <button
-                  type="submit"
-                  className="w-full flex items-center gap-3 px-3 py-2 rounded-[var(--radius-md)] text-sm font-medium text-[var(--color-text-muted)] hover:text-[var(--color-error)] hover:bg-red-50 transition-colors cursor-pointer"
-                >
-                  <LogOut className="w-4 h-4" />
-                  <span>Log out</span>
-                </button>
-              </form>
+              <LogoutButton className="w-full flex items-center gap-3 px-3 py-2 rounded-[var(--radius-md)] text-sm font-medium text-[var(--color-text-muted)] hover:text-[var(--color-error)] hover:bg-red-50 dark:hover:bg-red-950/20 transition-colors cursor-pointer">
+                <LogOut className="w-4 h-4" />
+                <span>Log out</span>
+              </LogoutButton>
             </div>
           </div>
         </aside>

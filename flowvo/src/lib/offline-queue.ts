@@ -60,6 +60,11 @@ export function clearOfflineQueue() {
   saveOfflineQueue([]);
 }
 
+export function removeOfflineAction(id: string) {
+  const current = getOfflineQueue();
+  saveOfflineQueue(current.filter((item) => item.id !== id));
+}
+
 export function notifyClearPrivateServiceWorkerCache() {
   clearOfflineQueue();
   if (typeof navigator !== "undefined" && navigator.serviceWorker?.controller) {

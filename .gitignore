@@ -44,3 +44,4 @@ skill-creator/
 execution/
 *.pdf
 *.html
+!flowvo/public/offline.html

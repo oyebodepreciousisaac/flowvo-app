@@ -14,6 +14,15 @@ const registerSchema = z
   .object({
     businessName: z.string().min(1, "Business name is required").max(100, "Business name must be 100 characters or fewer"),
     email: z.string().email("Invalid email address"),
+    phone: z
+      .string()
+      .trim()
+      .min(6, "WhatsApp / phone number is required")
+      .max(30, "Phone number must be 30 characters or fewer")
+      .refine((val) => {
+        const digits = val.replace(/\D/g, "");
+        return digits.length >= 7 && /^[+\d\s()-]+$/.test(val);
+      }, "Please enter a valid WhatsApp or phone number"),
     businessCategory: z.enum(["GENERAL", "CUSTOM_ORDERS", "FREELANCE", "TRADES"]).optional().default("GENERAL"),
     starterPack: z.string().max(40).optional().nullable(),
     password: strongPasswordSchema,
@@ -49,7 +58,8 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const { businessName, email, password, businessCategory, starterPack } = parsed.data;
+    const { businessName, email, phone, password, businessCategory, starterPack } = parsed.data;
+    const normalizedPhone = phone.trim();
     const packConfig = getStarterPackConfig(starterPack);
     const categoryConfig = getCategoryConfig(packConfig?.category || businessCategory);
     const initialWorkLabel = packConfig?.workLabel || categoryConfig.defaultWorkLabel;
@@ -76,6 +86,8 @@ export async function POST(request: NextRequest) {
           name: businessName,
           slug,
           email: email.toLowerCase(),
+          phone: normalizedPhone,
+          notificationPhone: normalizedPhone,
           country: "NG",
           currency: "NGN",
           paymentGateway: "PAYSTACK",

@@ -355,7 +355,7 @@ export async function POST(
     });
 
     return { conflict: false as const, updatedQuote, job, invoice };
-  });
+  }, { maxWait: 5000, timeout: 15000 });
 
   if (txResult.conflict) {
     return NextResponse.json(

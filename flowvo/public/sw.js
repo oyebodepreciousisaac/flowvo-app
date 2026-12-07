@@ -1,19 +1,21 @@
 // Settlevo Progressive Web App Service Worker
-const CACHE_NAME = 'settlevo-cache-v7';
-const PAGE_CACHE = 'settlevo-pages-v7';
-const DATA_CACHE = 'settlevo-data-v7';
+const CACHE_NAME = 'settlevo-cache-v9';
+const PAGE_CACHE = 'settlevo-pages-v9';
+const DATA_CACHE = 'settlevo-data-v9';
 const ACTIVE_CACHES = new Set([CACHE_NAME, PAGE_CACHE, DATA_CACHE]);
 
 const PRECACHE_ASSETS = [
   '/offline.html',
+  '/login',
   '/manifest.json',
-  '/favicon.ico?v=7',
-  '/settlevo-icon.svg?v=7',
-  '/settlevo-logo.svg?v=7',
-  '/icons/icon-192.png?v=7',
-  '/icons/icon-512.png?v=7',
-  '/icons/icon-maskable-512.png?v=7',
-  '/icons/apple-touch-icon.png?v=7',
+  '/favicon.ico?v=8',
+  '/settlevo-icon.svg?v=8',
+  '/settlevo-logo.svg?v=8',
+  '/icons/icon-192.png?v=8',
+  '/icons/icon-512.png?v=8',
+  '/icons/icon-maskable-512.png?v=8',
+  '/icons/apple-touch-icon.png?v=8',
+  '/icons/splash-portrait.png?v=8',
 ];
 
 const WORKSPACE_PREFIXES = [
@@ -30,6 +32,9 @@ const SAFE_READ_API_PREFIXES = [
   '/api/live/status',
   '/api/notifications',
   '/api/leads',
+  '/api/quotes',
+  '/api/invoices',
+  '/api/jobs',
   '/api/banks/nigeria',
 ];
 
@@ -193,6 +198,7 @@ self.addEventListener('fetch', (event) => {
             networkResponse &&
             networkResponse.status === 200 &&
             !networkResponse.redirected &&
+            networkResponse.type !== 'opaqueredirect' &&
             isWorkspacePagePath(url.pathname)
           ) {
             const clone = networkResponse.clone();
@@ -203,6 +209,10 @@ self.addEventListener('fetch', (event) => {
         .catch(async () => {
           const cached = await caches.match(request);
           if (cached) return cached;
+          if (url.pathname === '/login') {
+            const cachedLogin = await caches.match('/login');
+            if (cachedLogin) return cachedLogin;
+          }
           return caches.match('/offline.html');
         })
     );
@@ -237,8 +247,8 @@ self.addEventListener('push', (event) => {
   event.waitUntil(
     self.registration.showNotification(data.title, {
       body: data.body,
-      icon: '/icons/icon-192.png?v=7',
-      badge: '/icons/icon-192.png?v=7',
+      icon: '/icons/icon-192.png?v=8',
+      badge: '/icons/icon-192.png?v=8',
       tag: data.tag,
       renotify: true,
       data: { url: data.url },

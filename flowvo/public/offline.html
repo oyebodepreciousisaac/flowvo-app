@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0D5C4E" />
+  <title>Offline Mode — Settlevo</title>
+  <link rel="icon" href="/settlevo-icon.svg" type="image/svg+xml" />
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f6f8f7;
+      --surface: #ffffff;
+      --surface-muted: #f0f4f2;
+      --text: #111827;
+      --text-secondary: #4b5563;
+      --text-muted: #6b7280;
+      --border: #e2e8e4;
+      --primary: #0d5c4e;
+      --primary-hover: #09453a;
+      --primary-subtle: #e7f3f0;
+      --amber-bg: #fef3c7;
+      --amber-border: #fcd34d;
+      --amber-text: #92400e;
+      --shadow: 0 18px 42px -16px rgba(13, 92, 78, 0.16), 0 4px 12px rgba(0, 0, 0, 0.04);
+    }
+
+    html[data-theme="dark"] {
+      --bg: #090f0e;
+      --surface: #111816;
+      --surface-muted: #16211e;
+      --text: #f3f7f5;
+      --text-secondary: #c2cec9;
+      --text-muted: #8fa19a;
+      --border: #1e2d28;
+      --primary: #149b81;
+      --primary-hover: #10846d;
+      --primary-subtle: rgba(20, 155, 129, 0.14);
+      --amber-bg: rgba(146, 64, 14, 0.24);
+      --amber-border: rgba(245, 158, 11, 0.35);
+      --amber-text: #fcd34d;
+      --shadow: 0 22px 48px -18px rgba(0, 0, 0, 0.72);
+    }
+
+    @media (prefers-color-scheme: dark) {
+      html:not([data-theme="light"]) {
+        --bg: #090f0e;
+        --surface: #111816;
+        --surface-muted: #16211e;
+        --text: #f3f7f5;
+        --text-secondary: #c2cec9;
+        --text-muted: #8fa19a;
+        --border: #1e2d28;
+        --primary: #149b81;
+        --primary-hover: #10846d;
+        --primary-subtle: rgba(20, 155, 129, 0.14);
+        --amber-bg: rgba(146, 64, 14, 0.24);
+        --amber-border: rgba(245, 158, 11, 0.35);
+        --amber-text: #fcd34d;
+        --shadow: 0 22px 48px -18px rgba(0, 0, 0, 0.72);
+      }
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100dvh;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, Helvetica, Arial, sans-serif;
+      background:
+        radial-gradient(circle at top right, rgba(13, 92, 78, 0.14), transparent 46%),
+        radial-gradient(circle at bottom left, rgba(20, 155, 129, 0.08), transparent 42%),
+        var(--bg);
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding:
+        max(16px, env(safe-area-inset-top))
+        16px
+        max(24px, env(safe-area-inset-bottom));
+    }
+
+    .shell {
+      width: 100%;
+      max-width: 440px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 22px;
+      padding: 22px;
+      box-shadow: var(--shadow);
+    }
+
+    .top-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .brand-icon {
+      width: 40px;
+      height: 40px;
+      border-radius: 12px;
+      background: var(--primary-subtle);
+      border: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .brand-icon img {
+      width: 24px;
+      height: 24px;
+    }
+
+    .brand-name {
+      font-size: 16px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+    }
+
+    .brand-sub {
+      font-size: 11px;
+      color: var(--text-muted);
+      margin-top: 1px;
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      background: var(--amber-bg);
+      border: 1px solid var(--amber-border);
+      color: var(--amber-text);
+      font-size: 11px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .status-pill.is-online {
+      background: var(--primary-subtle);
+      border-color: var(--primary);
+      color: var(--primary);
+    }
+
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 999px;
+      background: currentColor;
+      animation: pulse 1.8s infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.35; }
+    }
+
+    h1 {
+      font-size: 20px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      margin: 0 0 6px;
+      line-height: 1.25;
+    }
+
+    .lead {
+      font-size: 13.5px;
+      line-height: 1.55;
+      color: var(--text-secondary);
+      margin: 0 0 18px;
+    }
+
+    .actions {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 10px;
+    }
+
+    .btn-primary {
+      width: 100%;
+      height: 46px;
+      border: none;
+      border-radius: 12px;
+      background: var(--primary);
+      color: #ffffff;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      transition: background 0.15s ease, transform 0.1s ease;
+    }
+
+    .btn-primary:hover {
+      background: var(--primary-hover);
+    }
+
+    .btn-primary:active {
+      transform: scale(0.99);
+    }
+
+    .btn-primary:disabled {
+      opacity: 0.7;
+      cursor: wait;
+    }
+
+    .section-label {
+      margin: 20px 0 8px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+    }
+
+    .tabs-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    .tab-card {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      padding: 11px 12px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--surface-muted);
+      color: var(--text);
+      text-decoration: none;
+      transition: border-color 0.15s ease;
+    }
+
+    .tab-card:hover {
+      border-color: var(--primary);
+    }
+
+    .tab-title {
+      font-size: 13px;
+      font-weight: 700;
+    }
+
+    .tab-meta {
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    .queue-box {
+      display: none;
+      margin-top: 16px;
+      padding: 12px 14px;
+      border-radius: 12px;
+      background: var(--primary-subtle);
+      border: 1px solid var(--border);
+    }
+
+    .queue-box.visible {
+      display: block;
+    }
+
+    .queue-header {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--primary);
+      margin-bottom: 8px;
+    }
+
+    .queue-list {
+      margin: 0;
+      padding: 0;
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 140px;
+      overflow-y: auto;
+    }
+
+    .queue-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--text-secondary);
+      padding: 6px 8px;
+      border-radius: 8px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+    }
+
+    .queue-item-time {
+      font-size: 11px;
+      color: var(--text-muted);
+      white-space: nowrap;
+    }
+
+    .tips {
+      margin-top: 16px;
+      padding: 12px 14px;
+      border-radius: 12px;
+      border: 1px dashed var(--border);
+      font-size: 12px;
+      line-height: 1.5;
+      color: var(--text-muted);
+    }
+
+    .tips strong {
+      color: var(--text-secondary);
+    }
+
+    .footer-links {
+      margin-top: 16px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    .footer-links a {
+      color: var(--primary);
+      font-weight: 600;
+      text-decoration: none;
+    }
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <div class="top-bar">
+      <div class="brand">
+        <div class="brand-icon">
+          <img src="/settlevo-icon.svg" alt="Settlevo" />
+        </div>
+        <div>
+          <div class="brand-name">Settlevo</div>
+          <div class="brand-sub">Keep Every Job and Payment on Track.</div>
+        </div>
+      </div>
+      <span id="status-pill" class="status-pill">
+        <span class="dot"></span>
+        <span id="status-text">Offline mode</span>
+      </span>
+    </div>
+
+    <h1 id="headline">No internet signal right now</h1>
+    <p id="subtext" class="lead">
+      You can reopen previously visited workspace screens below. Any requests or job updates you save offline stay safely on this phone until connection returns.
+    </p>
+
+    <div class="actions">
+      <button id="retry-btn" type="button" class="btn-primary" onclick="checkAndReturn(true)">
+        Reconnect &amp; Reload
+      </button>
+    </div>
+
+    <div id="queue-box" class="queue-box">
+      <div id="queue-header" class="queue-header"></div>
+      <ul id="queue-list" class="queue-list"></ul>
+    </div>
+
+    <div class="section-label">Open Cached Screens</div>
+    <div class="tabs-grid">
+      <a href="/dashboard" class="tab-card">
+        <span class="tab-title">Home</span>
+        <span class="tab-meta">Cached summary</span>
+      </a>
+      <a href="/leads" class="tab-card">
+        <span class="tab-title">Requests</span>
+        <span class="tab-meta">Capture leads offline</span>
+      </a>
+      <a href="/jobs" class="tab-card">
+        <span class="tab-title">Work &amp; Orders</span>
+        <span class="tab-meta">Queue status updates</span>
+      </a>
+      <a href="/invoices" class="tab-card">
+        <span class="tab-title">Invoices</span>
+        <span class="tab-meta">Recent bills</span>
+      </a>
+    </div>
+
+    <div class="tips">
+      <strong>What works offline:</strong> View visited tabs, record new walk-in/phone requests, and update completed work. Changes sync automatically when signal returns.
+    </div>
+
+    <div class="footer-links">
+      <span>Settlevo PWA</span>
+      <a href="/login">Go to Sign In</a>
+    </div>
+  </main>
+
+  <script>
+    (function () {
+      try {
+        var savedTheme = localStorage.getItem('settlevo-theme');
+        if (savedTheme === 'dark' || savedTheme === 'light') {
+          document.documentElement.setAttribute('data-theme', savedTheme);
+        }
+      } catch (e) {}
+
+      function formatShortTime(iso) {
+        try {
+          var d = new Date(iso);
+          return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        } catch (e) {
+          return 'Saved';
+        }
+      }
+
+      function renderQueue() {
+        try {
+          var raw = localStorage.getItem('settlevo_offline_queue');
+          var items = raw ? JSON.parse(raw) : [];
+          if (!Array.isArray(items) || items.length === 0) return;
+
+          var box = document.getElementById('queue-box');
+          var header = document.getElementById('queue-header');
+          var list = document.getElementById('queue-list');
+          if (!box || !header || !list) return;
+
+          header.textContent =
+            items.length +
+            (items.length === 1 ? ' saved update waiting to sync:' : ' saved updates waiting to sync:');
+
+          list.innerHTML = '';
+          items.forEach(function (item) {
+            var li = document.createElement('li');
+            li.className = 'queue-item';
+            var labelSpan = document.createElement('span');
+            labelSpan.textContent = (item && item.label) ? String(item.label) : 'Saved offline change';
+            var timeSpan = document.createElement('span');
+            timeSpan.className = 'queue-item-time';
+            timeSpan.textContent = formatShortTime(item && item.createdAt);
+            li.appendChild(labelSpan);
+            li.appendChild(timeSpan);
+            list.appendChild(li);
+          });
+
+          box.classList.add('visible');
+        } catch (e) {}
+      }
+
+      var checking = false;
+      window.checkAndReturn = function (manual) {
+        if (checking) return;
+        checking = true;
+        var btn = document.getElementById('retry-btn');
+        if (manual && btn) {
+          btn.disabled = true;
+          btn.textContent = 'Checking connection...';
+        }
+
+        fetch('/api/health?t=' + Date.now(), { cache: 'no-store' })
+          .then(function (res) {
+            if (!res.ok) throw new Error('Health check non-200');
+            var pill = document.getElementById('status-pill');
+            var statusText = document.getElementById('status-text');
+            var headline = document.getElementById('headline');
+            if (pill) pill.classList.add('is-online');
+            if (statusText) statusText.textContent = 'Back online';
+            if (headline) headline.textContent = 'Connection restored';
+            if (btn) btn.textContent = 'Returning to Settlevo...';
+
+            if (window.location.pathname === '/offline.html') {
+              window.location.replace('/dashboard');
+            } else {
+              window.location.reload();
+            }
+          })
+          .catch(function () {
+            if (manual) {
+              window.location.reload();
+            }
+          })
+          .finally(function () {
+            checking = false;
+            if (btn) {
+              btn.disabled = false;
+              btn.textContent = 'Reconnect & Reload';
+            }
+          });
+      };
+
+      renderQueue();
+      window.addEventListener('online', function () {
+        window.checkAndReturn(false);
+      });
+
+      // Immediately probe on load so a user who lands here while online recovers automatically
+      window.checkAndReturn(false);
+      setInterval(function () {
+        if (navigator.onLine) {
+          window.checkAndReturn(false);
+        }
+      }, 4000);
+    })();
+  </script>
+</body>
+</html>

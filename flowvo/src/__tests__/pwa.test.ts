@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import fs from "fs";
 import path from "path";
+import { NextRequest } from "next/server";
 import {
   isPwaInstalled,
   hasNativeInstallPrompt,
@@ -14,6 +15,7 @@ import {
   getOfflineQueue,
   flushOfflineQueue,
   clearOfflineQueue,
+  removeOfflineAction,
 } from "@/lib/offline-queue";
 
 describe("Progressive Web App (PWA) Architecture & Assets", () => {
@@ -27,6 +29,7 @@ describe("Progressive Web App (PWA) Architecture & Assets", () => {
     const manifest = JSON.parse(raw);
 
     expect(manifest.name).toContain("Settlevo");
+    expect(manifest.name).toContain("Keep Every Job and Payment on Track.");
     expect(manifest.short_name).toBe("Settlevo");
     expect(manifest.display).toBe("standalone");
     expect(manifest.start_url).toBe("/");
@@ -41,13 +44,14 @@ describe("Progressive Web App (PWA) Architecture & Assets", () => {
     expect(sizes).toContain("512x512");
   });
 
-  it("verifies all PWA icon assets exist on disk with valid file sizes", () => {
+  it("verifies all PWA icon and splash assets exist on disk with valid file sizes", () => {
     const icons = [
       "favicon.ico",
       "icons/icon-192.png",
       "icons/icon-512.png",
       "icons/icon-maskable-512.png",
       "icons/apple-touch-icon.png",
+      "icons/splash-portrait.png",
       "settlevo-icon.svg",
     ];
 
@@ -70,15 +74,29 @@ describe("Progressive Web App (PWA) Architecture & Assets", () => {
     expect(swContent).toContain("addEventListener('fetch'");
 
     // Verify offline fallback & cache protection
+    expect(swContent).toContain("settlevo-cache-v9");
+    expect(swContent).toContain("splash-portrait.png");
     expect(swContent).toContain("/offline.html");
+    expect(swContent).toContain("'/login'");
     expect(swContent).toContain("request.method !== 'GET'");
     expect(swContent).toContain("/api/");
+    expect(swContent).toContain("'/api/quotes'");
+    expect(swContent).toContain("'/api/invoices'");
+    expect(swContent).toContain("'/api/jobs'");
     expect(swContent).toContain("url.pathname === '/manifest.json'");
     expect(swContent).toContain("SETTLEVO_CLEAR_PRIVATE_CACHE");
     expect(swContent).toContain("isWorkspacePagePath");
   });
 
-  it("verifies offline.html exists with branded icon, quick links, and retry action", () => {
+  it("verifies LaunchSplash includes brand tagline and product caption", () => {
+    const splashPath = path.resolve(__dirname, "../components/pwa/LaunchSplash.tsx");
+    expect(fs.existsSync(splashPath)).toBe(true);
+    const splashContent = fs.readFileSync(splashPath, "utf-8");
+    expect(splashContent).toContain("Keep Every Job and Payment on Track.");
+    expect(splashContent).toContain("Order-to-Payment Operating System");
+  });
+
+  it("verifies offline.html exists with branded icon, quick links, auto-reconnect check, and retry action", () => {
     const offlinePath = path.join(publicDir, "offline.html");
     expect(fs.existsSync(offlinePath)).toBe(true);
 
@@ -87,6 +105,8 @@ describe("Progressive Web App (PWA) Architecture & Assets", () => {
     expect(html).toContain("/settlevo-icon.svg");
     expect(html).toContain("settlevo_offline_queue");
     expect(html).toContain("window.location.reload()");
+    expect(html).toContain("/api/health");
+    expect(html).toContain("checkAndReturn");
   });
 
   it("verifies PWA install utility detects environment gracefully", async () => {
@@ -209,6 +229,60 @@ describe("Progressive Web App (PWA) Architecture & Assets", () => {
       const fakePdf = new File(["%PDF-1.4"], "receipt.pdf", { type: "application/pdf" });
       const badReceipt = await prepareReceiptImageDataUrl(fakePdf);
       expect(badReceipt.error).toContain("PNG, JPG, or WebP");
+    });
+
+    it("removes an individual queued offline action cleanly", () => {
+      const store = new Map<string, string>();
+      vi.stubGlobal("window", { dispatchEvent: vi.fn() });
+      vi.stubGlobal("localStorage", {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => store.set(k, v),
+        removeItem: (k: string) => store.delete(k),
+      });
+
+      const first = enqueueOfflineAction({
+        endpoint: "/api/leads",
+        method: "POST",
+        body: { customerName: "Chidi" },
+        label: "Request from Chidi",
+      });
+      const second = enqueueOfflineAction({
+        endpoint: "/api/jobs/job_2",
+        method: "PATCH",
+        body: { status: "COMPLETE" },
+        label: "Complete delivery",
+      });
+
+      expect(getOfflineQueue()).toHaveLength(2);
+      removeOfflineAction(first.id);
+      const remaining = getOfflineQueue();
+      expect(remaining).toHaveLength(1);
+      expect(remaining[0].id).toBe(second.id);
+
+      clearOfflineQueue();
+    });
+
+    it("returns same-origin /login on logout and JSON response for client LogoutButton", async () => {
+      vi.doMock("@/lib/auth", () => ({
+        destroySession: vi.fn().mockResolvedValue(undefined),
+      }));
+      const { POST: logoutPost } = await import("@/app/api/auth/logout/route");
+
+      const htmlReq = new NextRequest("http://localhost:3000/api/auth/logout", {
+        method: "POST",
+        headers: { origin: "http://localhost:3000" },
+      });
+      const htmlRes = await logoutPost(htmlReq);
+      expect(htmlRes.status).toBe(303);
+      expect(htmlRes.headers.get("Location")).toBe("/login");
+
+      const jsonReq = new NextRequest("http://localhost:3000/api/auth/logout", {
+        method: "POST",
+        headers: { origin: "http://localhost:3000", accept: "application/json" },
+      });
+      const jsonRes = await logoutPost(jsonReq);
+      expect(jsonRes.status).toBe(200);
+      expect(await jsonRes.json()).toEqual({ ok: true, redirectTo: "/login" });
     });
   });
 });

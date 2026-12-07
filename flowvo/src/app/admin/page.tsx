@@ -364,6 +364,7 @@ export default async function PlatformAdminPage({
           OR: [
             { name: { contains: searchQuery, mode: "insensitive" } },
             { email: { contains: searchQuery, mode: "insensitive" } },
+            { phone: { contains: searchQuery, mode: "insensitive" } },
             { slug: { contains: searchQuery, mode: "insensitive" } },
             {
               users: {
@@ -554,6 +555,8 @@ export default async function PlatformAdminPage({
     name: true,
     slug: true,
     email: true,
+    phone: true,
+    notificationPhone: true,
     country: true,
     currency: true,
     businessCategory: true,
@@ -698,6 +701,7 @@ export default async function PlatformAdminPage({
         name: biz.name,
         slug: biz.slug,
         email: biz.email,
+        phone: biz.phone || biz.notificationPhone || null,
         country: biz.country,
         currency: biz.currency,
         businessCategory: biz.businessCategory,

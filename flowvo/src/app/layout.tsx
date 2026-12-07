@@ -1,27 +1,29 @@
 import type { Metadata, Viewport } from "next";
 import Script from "next/script";
+import { LaunchSplash } from "@/components/pwa/LaunchSplash";
 import { PWARegister } from "@/components/pwa/PWARegister";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Settlevo — Lead to Cash Automation",
-  description: "Automate your lead capture, quoting, job management, invoicing, and review requests.",
+  title: "Settlevo — Keep Every Job and Payment on Track.",
+  description: "Order-to-Payment Operating System: requests, quotes, jobs, invoices, and verified payments.",
   manifest: "/manifest.json",
   appleWebApp: {
     capable: true,
-    statusBarStyle: "default",
+    statusBarStyle: "black-translucent",
     title: "Settlevo",
+    startupImage: ["/icons/splash-portrait.png?v=8"],
   },
   icons: {
     icon: [
-      { url: "/favicon.ico?v=7", sizes: "48x48 32x32 16x16", type: "image/x-icon" },
-      { url: "/icons/icon-192.png?v=7", sizes: "192x192", type: "image/png" },
-      { url: "/icons/icon-512.png?v=7", sizes: "512x512", type: "image/png" },
-      { url: "/settlevo-icon.svg?v=7", type: "image/svg+xml" },
+      { url: "/favicon.ico?v=8", sizes: "48x48 32x32 16x16", type: "image/x-icon" },
+      { url: "/icons/icon-192.png?v=8", sizes: "192x192", type: "image/png" },
+      { url: "/icons/icon-512.png?v=8", sizes: "512x512", type: "image/png" },
+      { url: "/settlevo-icon.svg?v=8", type: "image/svg+xml" },
     ],
-    shortcut: ["/favicon.ico?v=7"],
+    shortcut: ["/favicon.ico?v=8"],
     apple: [
-      { url: "/icons/apple-touch-icon.png?v=7", sizes: "180x180", type: "image/png" },
+      { url: "/icons/apple-touch-icon.png?v=8", sizes: "180x180", type: "image/png" },
     ],
   },
 };
@@ -45,6 +47,13 @@ const themeScript = `
     var prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
     var theme = stored === 'dark' || stored === 'light' ? stored : (prefersDark ? 'dark' : 'light');
     document.documentElement.setAttribute('data-theme', theme);
+  } catch (e) {}
+
+  try {
+    var isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+    if (isStandalone && !sessionStorage.getItem('settlevo-splash-shown')) {
+      document.documentElement.setAttribute('data-pwa-splash', '1');
+    }
   } catch (e) {}
 
   // Capture PWA install event from millisecond zero so it is never missed
@@ -86,6 +95,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           strategy="beforeInteractive"
           dangerouslySetInnerHTML={{ __html: themeScript }}
         />
+        <LaunchSplash />
         <PWARegister />
         {children}
       </body>

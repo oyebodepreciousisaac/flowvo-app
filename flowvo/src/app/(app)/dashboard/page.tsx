@@ -113,16 +113,16 @@ export default async function DashboardPage() {
   const openQuoteTotals = calculateMultiCurrencyTotals(openQuotes, businessCurrency);
 
   // 3-Step Setup Checklist (hides automatically once complete)
+  // Note: paymentsEnabled and starter servicePresets default on signup, so check real user setup signals.
   const hasPaymentSetup = Boolean(
     business?.bankAccountNumber ||
       business?.paymentDetails ||
-      business?.paystackSubaccountCode ||
-      business?.paymentsEnabled
+      business?.paystackSubaccountCode
   );
-  const hasCatalogOrBranding = Boolean(business?.servicePresets || business?.logoUrl);
+  const hasBrandingSetup = Boolean(business?.logoUrl);
   const hasFirstWorkflow = totalLeadsCount > 0 || totalInvoicesCount > 0;
   const setupCompletedCount =
-    (hasPaymentSetup ? 1 : 0) + (hasCatalogOrBranding ? 1 : 0) + (hasFirstWorkflow ? 1 : 0);
+    (hasPaymentSetup ? 1 : 0) + (hasBrandingSetup ? 1 : 0) + (hasFirstWorkflow ? 1 : 0);
   const showSetupChecklist = setupCompletedCount < 3;
 
   // Build unified action item list ordered strictly by severity
@@ -263,22 +263,22 @@ export default async function DashboardPage() {
             </Link>
 
             <Link
-              href="/settings/catalog"
+              href="/settings/profile"
               className={`flex items-center gap-3 p-3 rounded-[var(--radius-md)] border text-xs transition-colors ${
-                hasCatalogOrBranding
+                hasBrandingSetup
                   ? "border-emerald-200 dark:border-emerald-800/50 bg-[var(--color-success-bg)]/50 text-[var(--color-text-secondary)]"
                   : "border-[var(--color-border)] hover:border-[var(--color-primary)] bg-[var(--color-bg)]"
               }`}
             >
-              {hasCatalogOrBranding ? (
+              {hasBrandingSetup ? (
                 <CheckCircle2 className="w-4 h-4 text-[var(--color-primary)] shrink-0" />
               ) : (
                 <Circle className="w-4 h-4 text-[var(--color-text-muted)] shrink-0" />
               )}
               <div className="min-w-0">
-                <div className="font-semibold text-[var(--color-text)]">2. Customize catalog &amp; logo</div>
+                <div className="font-semibold text-[var(--color-text)]">2. Add your business logo</div>
                 <div className="text-[11px] text-[var(--color-text-muted)] truncate">
-                  {hasCatalogOrBranding ? "Presets & branding saved" : "Set reusable services & items"}
+                  {hasBrandingSetup ? "Logo saved on quotes & invoices" : "Show your brand on invoices"}
                 </div>
               </div>
             </Link>

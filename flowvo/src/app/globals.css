@@ -285,3 +285,22 @@ html, body {
   }
 }
 
+/* Pre-hydration PWA standalone launch splash visibility */
+.settlevo-launch-splash {
+  display: none;
+  opacity: 0;
+}
+
+html[data-pwa-splash="1"] .settlevo-launch-splash {
+  display: flex;
+  opacity: 1;
+  transition: opacity 300ms ease-out;
+}
+
+html[data-pwa-splash="fading"] .settlevo-launch-splash {
+  display: flex;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 300ms ease-out;
+}
+

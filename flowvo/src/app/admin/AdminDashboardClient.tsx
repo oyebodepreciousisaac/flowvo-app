@@ -81,6 +81,7 @@ export interface AdminBusinessItem {
   name: string;
   slug: string;
   email: string;
+  phone?: string | null;
   country: string;
   currency: string;
   businessCategory: string;
@@ -761,6 +762,7 @@ export function AdminDashboardClient({
                             {owner?.name || "Unnamed User"}
                           </strong>{" "}
                           ({owner?.email || biz.email})
+                          {biz.phone ? ` · ${biz.phone}` : ""}
                         </p>
 
                         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[var(--color-text-muted)]">

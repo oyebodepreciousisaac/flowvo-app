@@ -89,6 +89,7 @@ export default function RegisterPage() {
   const [businessCategory, setBusinessCategory] = useState<BusinessCategory>("GENERAL");
   const [starterPack, setStarterPack] = useState<StarterPackKey | "">("");
   const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -104,6 +105,10 @@ export default function RegisterPage() {
     const fieldErrors: Record<string, string> = {};
     if (!businessName.trim()) fieldErrors.businessName = "Business name is required";
     if (!email.trim()) fieldErrors.email = "Email is required";
+    const phoneDigits = phone.replace(/\D/g, "");
+    if (!phone.trim() || phoneDigits.length < 7) {
+      fieldErrors.phone = "Enter a valid WhatsApp or phone number";
+    }
 
     const { score } = checkPasswordStrength(password);
     if (score < 4) {
@@ -127,6 +132,7 @@ export default function RegisterPage() {
           businessCategory,
           starterPack: starterPack || null,
           email,
+          phone: phone.trim(),
           password,
           confirmPassword,
         }),
@@ -269,6 +275,24 @@ export default function RegisterPage() {
               error={errors.email}
               onChange={(e) => setEmail(e.target.value)}
             />
+
+            <div className="space-y-1">
+              <Input
+                id="phone"
+                label="WhatsApp / Phone number"
+                type="tel"
+                name="phone"
+                autoComplete="tel"
+                required
+                placeholder="e.g. 0803 000 0000 or +234 803 000 0000"
+                value={phone}
+                error={errors.phone}
+                onChange={(e) => setPhone(e.target.value)}
+              />
+              <p className="text-[11px] text-[var(--color-text-muted)]">
+                Customers use this to message you &amp; send bank transfer proof on WhatsApp.
+              </p>
+            </div>
 
             {/* Password field with strength meter below */}
             <div className="flex flex-col gap-0">
