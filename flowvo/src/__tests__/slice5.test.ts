@@ -54,6 +54,29 @@ describe("Slice 5: Invoice Number Generation", () => {
     // Business B should still start at INV-001
     const numB1 = await getNextInvoiceNumber(businessBId);
     expect(numB1).toBe("INV-001");
+
+    // Create INV-002 then delete INV-001 — next number must be INV-003, never colliding with INV-002
+    const inv2 = await prisma.invoice.create({
+      data: {
+        businessId: businessAId,
+        customerName: "Client Two",
+        customerEmail: "client2@example.com",
+        invoiceNumber: num2,
+        lineItems: JSON.stringify([{ description: "Parts", quantity: 1, unitPricePence: 5000, lineTotalPence: 5000 }]),
+        subtotal: 5000,
+        total: 5000,
+        dueDate: new Date(),
+        status: "DRAFT",
+      },
+    });
+    expect(inv2.invoiceNumber).toBe("INV-002");
+
+    await prisma.invoice.deleteMany({
+      where: { businessId: businessAId, invoiceNumber: "INV-001" },
+    });
+
+    const num3 = await getNextInvoiceNumber(businessAId);
+    expect(num3).toBe("INV-003");
   });
 });
 

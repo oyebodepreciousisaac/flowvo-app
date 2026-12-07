@@ -90,11 +90,18 @@ export async function flushOfflineQueue(): Promise<{
 
   for (let i = 0; i < queue.length; i++) {
     const item = queue[i];
+    const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timer =
+      controller && typeof window !== "undefined" && typeof window.setTimeout === "function"
+        ? window.setTimeout(() => controller.abort(), 15_000)
+        : undefined;
+
     try {
       const res = await fetch(item.endpoint, {
         method: item.method,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(item.body),
+        ...(controller ? { signal: controller.signal } : {}),
       });
 
       if (res.ok || res.status === 409 || res.status === 422 || res.status === 404) {
@@ -114,6 +121,10 @@ export async function flushOfflineQueue(): Promise<{
       remainingItems.push(...queue.slice(i));
       failed++;
       break;
+    } finally {
+      if (timer !== undefined && typeof window !== "undefined" && typeof window.clearTimeout === "function") {
+        window.clearTimeout(timer);
+      }
     }
   }
 

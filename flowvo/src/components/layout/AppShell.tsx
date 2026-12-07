@@ -23,7 +23,12 @@ import { SettlevoLogo } from "@/components/brand/SettlevoLogo";
 import { MobileInstallPrompt } from "@/components/pwa/MobileInstallPrompt";
 import { OfflineSyncBanner } from "@/components/pwa/OfflineSyncBanner";
 import { FirstTimeTutorialModal } from "@/components/onboarding/FirstTimeTutorialModal";
-import { isPwaInstalled, triggerNativeInstall } from "@/lib/pwa";
+import {
+  hasNativeInstallPrompt,
+  isIosSafariDevice,
+  isPwaInstalled,
+  triggerNativeInstall,
+} from "@/lib/pwa";
 import { notifyClearPrivateServiceWorkerCache } from "@/lib/offline-queue";
 
 interface AppShellProps {
@@ -45,7 +50,11 @@ interface AppShellProps {
 
 function subscribeInstallEvent(callback: () => void) {
   window.addEventListener("settlevo:pwa-installed", callback);
-  return () => window.removeEventListener("settlevo:pwa-installed", callback);
+  window.addEventListener("settlevo:pwa-installable", callback);
+  return () => {
+    window.removeEventListener("settlevo:pwa-installed", callback);
+    window.removeEventListener("settlevo:pwa-installable", callback);
+  };
 }
 
 export function AppShell({
@@ -60,6 +69,12 @@ export function AppShell({
     isPwaInstalled,
     () => false
   );
+  const canInstall = useSyncExternalStore(
+    subscribeInstallEvent,
+    () => hasNativeInstallPrompt() || isIosSafariDevice(),
+    () => false
+  );
+  const showInstallButton = !installed && canInstall;
 
   const workLabel = user?.business?.workLabel || "Orders & Jobs";
   const workShortLabel =
@@ -139,7 +154,7 @@ export function AppShell({
 
           {/* Bottom Sidebar: Native App Install Action & User profile */}
           <div className="flex flex-col gap-3">
-            {!installed && (
+            {showInstallButton && (
               <button
                 type="button"
                 onClick={handleInstallClick}
@@ -207,7 +222,7 @@ export function AppShell({
               </div>
             </Link>
             <div className="flex items-center gap-1 shrink-0">
-              {!installed && (
+              {showInstallButton && (
                 <button
                   type="button"
                   onClick={handleInstallClick}

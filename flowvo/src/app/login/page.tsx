@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Input } from "@/components/ui/Input";
 import { Button } from "@/components/ui/Button";
 import { SettlevoLogo } from "@/components/brand/SettlevoLogo";
+import { safeFetchJson } from "@/lib/safe-fetch";
 
 function getSafeCallbackUrl(raw: string | null): string {
   if (!raw) return "/dashboard";
@@ -33,16 +34,15 @@ function LoginForm() {
     setLoading(true);
 
     try {
-      const res = await fetch("/api/auth/login", {
+      const result = await safeFetchJson<{ error?: string }>("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, password }),
+        timeoutMs: 15_000,
       });
 
-      const data = await res.json();
-
-      if (!res.ok) {
-        setError(data.error || "Login failed. Please try again.");
+      if (!result.ok) {
+        setError(result.errorMessage || "Login failed. Please try again.");
         setLoading(false);
         return;
       }

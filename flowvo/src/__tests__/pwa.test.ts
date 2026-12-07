@@ -1,7 +1,13 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import fs from "fs";
 import path from "path";
-import { isPwaInstalled, triggerNativeInstall } from "@/lib/pwa";
+import {
+  isPwaInstalled,
+  hasNativeInstallPrompt,
+  markPwaInstalled,
+  triggerNativeInstall,
+} from "@/lib/pwa";
+import { safeFetchJson, prepareReceiptImageDataUrl } from "@/lib/safe-fetch";
 import { isPublicPath } from "@/lib/public-paths";
 import {
   enqueueOfflineAction,
@@ -152,6 +158,57 @@ describe("Progressive Web App (PWA) Architecture & Assets", () => {
 
       clearOfflineQueue();
       expect(getOfflineQueue()).toHaveLength(0);
+    });
+  });
+
+  describe("PWA Install Detection & Safe Fetch Resilience", () => {
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    });
+
+    it("detects persisted installed state and clears it if beforeinstallprompt fires after uninstall", () => {
+      const store = new Map<string, string>();
+      vi.stubGlobal("window", {
+        matchMedia: () => ({ matches: false }),
+        navigator: {},
+        localStorage: {
+          getItem: (k: string) => store.get(k) ?? null,
+          setItem: (k: string, v: string) => store.set(k, v),
+          removeItem: (k: string) => store.delete(k),
+        },
+      });
+
+      expect(isPwaInstalled()).toBe(false);
+      expect(hasNativeInstallPrompt()).toBe(false);
+
+      markPwaInstalled();
+      expect(isPwaInstalled()).toBe(true);
+
+      // If browser fires beforeinstallprompt again (user uninstalled app), mark clears
+      (globalThis.window as unknown as { __settlevoDeferredInstallPrompt?: unknown }).__settlevoDeferredInstallPrompt = {
+        prompt: vi.fn(),
+        userChoice: Promise.resolve({ outcome: "dismissed" }),
+      };
+      expect(hasNativeInstallPrompt()).toBe(true);
+      expect(isPwaInstalled()).toBe(false);
+    });
+
+    it("handles non-JSON 413 gateway responses and aborts stalled fetches cleanly", async () => {
+      vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+        ok: false,
+        status: 413,
+        text: async () => "<html>413 Request Entity Too Large</html>",
+      }));
+
+      const res413 = await safeFetchJson("/api/quotes/tok/receipt", { method: "POST" });
+      expect(res413.ok).toBe(false);
+      expect(res413.status).toBe(413);
+      expect(res413.errorMessage).toContain("too large");
+
+      const fakePdf = new File(["%PDF-1.4"], "receipt.pdf", { type: "application/pdf" });
+      const badReceipt = await prepareReceiptImageDataUrl(fakePdf);
+      expect(badReceipt.error).toContain("PNG, JPG, or WebP");
     });
   });
 });

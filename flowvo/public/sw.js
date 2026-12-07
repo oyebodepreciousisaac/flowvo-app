@@ -1,19 +1,19 @@
 // Settlevo Progressive Web App Service Worker
-const CACHE_NAME = 'settlevo-cache-v6';
-const PAGE_CACHE = 'settlevo-pages-v6';
-const DATA_CACHE = 'settlevo-data-v6';
+const CACHE_NAME = 'settlevo-cache-v7';
+const PAGE_CACHE = 'settlevo-pages-v7';
+const DATA_CACHE = 'settlevo-data-v7';
 const ACTIVE_CACHES = new Set([CACHE_NAME, PAGE_CACHE, DATA_CACHE]);
 
 const PRECACHE_ASSETS = [
   '/offline.html',
   '/manifest.json',
-  '/favicon.ico',
-  '/settlevo-icon.svg',
-  '/settlevo-logo.svg',
-  '/icons/icon-192.png',
-  '/icons/icon-512.png',
-  '/icons/icon-maskable-512.png',
-  '/icons/apple-touch-icon.png',
+  '/favicon.ico?v=7',
+  '/settlevo-icon.svg?v=7',
+  '/settlevo-logo.svg?v=7',
+  '/icons/icon-192.png?v=7',
+  '/icons/icon-512.png?v=7',
+  '/icons/icon-maskable-512.png?v=7',
+  '/icons/apple-touch-icon.png?v=7',
 ];
 
 const WORKSPACE_PREFIXES = [
@@ -237,8 +237,8 @@ self.addEventListener('push', (event) => {
   event.waitUntil(
     self.registration.showNotification(data.title, {
       body: data.body,
-      icon: '/icons/icon-192.png?v=6',
-      badge: '/icons/icon-192.png?v=6',
+      icon: '/icons/icon-192.png?v=7',
+      badge: '/icons/icon-192.png?v=7',
       tag: data.tag,
       renotify: true,
       data: { url: data.url },

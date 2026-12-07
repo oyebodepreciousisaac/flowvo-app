@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { CheckCircle2, AlertCircle } from "lucide-react";
 import { broadcastLiveEvent } from "@/lib/live-channel";
+import { safeFetchJson } from "@/lib/safe-fetch";
 
 interface EnquiryFormProps {
   businessSlug: string;
@@ -110,28 +111,30 @@ export default function EnquiryForm({
     setIsSubmitting(true);
 
     try {
-      const res = await fetch(`/api/enquiry/${businessSlug}`, {
+      const result = await safeFetchJson<{
+        error?: string;
+        fields?: Record<string, string[]>;
+      }>(`/api/enquiry/${businessSlug}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ...formData,
           turnstileToken: turnstileToken || undefined,
         }),
+        timeoutMs: 15_000,
       });
 
-      const data = await res.json();
-
-      if (!res.ok) {
-        if (res.status === 422 && data.fields) {
+      if (!result.ok) {
+        if (result.status === 422 && result.data?.fields) {
           const flat: Record<string, string> = {};
-          for (const [k, v] of Object.entries(data.fields as Record<string, string[]>)) {
+          for (const [k, v] of Object.entries(result.data.fields)) {
             if (v && v.length > 0) flat[k] = v[0];
           }
           setFieldErrors(flat);
-        } else if (res.status === 429) {
+        } else if (result.status === 429) {
           setFormError("Too many submissions from this connection. Please try again in an hour.");
         } else {
-          setFormError(data.error || "Unable to send enquiry. Please check the form and try again.");
+          setFormError(result.errorMessage || "Unable to send enquiry. Please check the form and try again.");
         }
         return;
       }

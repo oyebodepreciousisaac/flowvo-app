@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { formatAmount, getCurrencySymbol } from "./currency";
 
@@ -38,13 +39,34 @@ export function getPublicInvoicePrintPath(invoice: {
 }
 
 /**
- * Generates the next sequential invoice number for a business (e.g. INV-001, INV-002)
+ * Generates the next sequential invoice number for a business (e.g. INV-001, INV-002).
+ * Uses the highest numeric INV-XXX suffix rather than row count so deleted invoices
+ * never cause duplicate invoice numbers, and accepts an optional Prisma transaction client.
  */
-export async function getNextInvoiceNumber(businessId: string): Promise<string> {
-  const count = await prisma.invoice.count({
-    where: { businessId },
+export async function getNextInvoiceNumber(
+  businessId: string,
+  db: Prisma.TransactionClient | typeof prisma = prisma
+): Promise<string> {
+  const existing = await db.invoice.findMany({
+    where: {
+      businessId,
+      invoiceNumber: { startsWith: "INV-" },
+    },
+    select: { invoiceNumber: true },
   });
-  const nextNum = count + 1;
+
+  let maxNum = 0;
+  for (const row of existing) {
+    const match = /^INV-(\d+)$/.exec(row.invoiceNumber.trim());
+    if (match) {
+      const parsed = Number.parseInt(match[1], 10);
+      if (Number.isFinite(parsed) && parsed > maxNum) {
+        maxNum = parsed;
+      }
+    }
+  }
+
+  const nextNum = maxNum + 1;
   return `INV-${String(nextNum).padStart(3, "0")}`;
 }
 

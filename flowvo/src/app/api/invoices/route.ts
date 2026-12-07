@@ -109,42 +109,47 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const invoiceNumber = await getNextInvoiceNumber(session.user.businessId);
   const dueDate = new Date(Date.now() + dueDays * 24 * 60 * 60 * 1000);
 
-  const invoice = await prisma.invoice.create({
-    data: {
-      businessId: session.user.businessId,
-      leadId: leadId || null,
-      customerName,
-      customerEmail: customerEmail.toLowerCase(),
-      invoiceNumber,
-      invoiceToken: generateInvoiceToken(),
-      lineItems: JSON.stringify(pricing.lineItems),
-      subtotal: pricing.subtotal,
-      discountPence: pricing.discountPence,
-      taxRateBps: pricing.taxRateBps,
-      taxPence: pricing.taxPence,
-      deliveryFeePence: pricing.deliveryFeePence,
-      total: pricing.total,
-      currency: invoiceCurrency,
-      notes: notes || null,
-      status: "DRAFT",
-      dueDate,
-    },
-  });
+  const invoice = await prisma.$transaction(async (tx) => {
+    const invoiceNumber = await getNextInvoiceNumber(session.user.businessId, tx);
 
-  await prisma.activityLog.create({
-    data: {
-      businessId: session.user.businessId,
-      leadId: leadId || null,
-      invoiceId: invoice.id,
-      entityType: "invoice",
-      entityId: invoice.id,
-      eventType: "invoice.drafted",
-      status: "SUCCESS",
-      detail: `Direct invoice ${invoiceNumber} drafted for ${formatAmount(pricing.total, invoiceCurrency)}`,
-    },
+    const createdInvoice = await tx.invoice.create({
+      data: {
+        businessId: session.user.businessId,
+        leadId: leadId || null,
+        customerName,
+        customerEmail: customerEmail.toLowerCase(),
+        invoiceNumber,
+        invoiceToken: generateInvoiceToken(),
+        lineItems: JSON.stringify(pricing.lineItems),
+        subtotal: pricing.subtotal,
+        discountPence: pricing.discountPence,
+        taxRateBps: pricing.taxRateBps,
+        taxPence: pricing.taxPence,
+        deliveryFeePence: pricing.deliveryFeePence,
+        total: pricing.total,
+        currency: invoiceCurrency,
+        notes: notes || null,
+        status: "DRAFT",
+        dueDate,
+      },
+    });
+
+    await tx.activityLog.create({
+      data: {
+        businessId: session.user.businessId,
+        leadId: leadId || null,
+        invoiceId: createdInvoice.id,
+        entityType: "invoice",
+        entityId: createdInvoice.id,
+        eventType: "invoice.drafted",
+        status: "SUCCESS",
+        detail: `Direct invoice ${invoiceNumber} drafted for ${formatAmount(pricing.total, invoiceCurrency)}`,
+      },
+    });
+
+    return createdInvoice;
   });
 
   return NextResponse.json({ ok: true, invoiceId: invoice.id, invoice }, { status: 201 });

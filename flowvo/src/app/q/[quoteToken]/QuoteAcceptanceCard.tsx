@@ -23,6 +23,7 @@ import { useRouter } from "next/navigation";
 import { broadcastLiveEvent } from "@/lib/live-channel";
 import { buildCustomerPaymentProofWhatsAppUrl } from "@/lib/whatsapp";
 import { cleanNotesText } from "@/lib/bank-details";
+import { prepareReceiptImageDataUrl, safeFetchJson } from "@/lib/safe-fetch";
 
 export interface PaymentInfo {
   invoiceId?: string | null;
@@ -126,34 +127,43 @@ export function QuoteAcceptanceCard({
     setTimeout(() => setCopiedRef(false), 2500);
   }
 
-  function handleReceiptFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
+  async function handleReceiptFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
-    setReceiptFileName(file.name);
+    setErrorMsg(null);
 
-    const reader = new FileReader();
-    reader.onload = () => {
-      setReceiptFileBase64(reader.result as string);
-    };
-    reader.readAsDataURL(file);
+    const prepared = await prepareReceiptImageDataUrl(file);
+    if (prepared.error || !prepared.dataUrl) {
+      setErrorMsg(prepared.error || "Invalid receipt image.");
+      setReceiptFileName(null);
+      setReceiptFileBase64(null);
+      e.target.value = "";
+      return;
+    }
+
+    setReceiptFileName(file.name);
+    setReceiptFileBase64(prepared.dataUrl);
   }
 
   async function handleAccept() {
     setLoading(true);
     setErrorMsg(null);
     try {
-      const res = await fetch(`/api/quotes/${quoteToken}/accept`, {
-        method: "POST",
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setErrorMsg(data.error || "Failed to accept quote. Please try again.");
+      const result = await safeFetchJson<{ error?: string; payment?: PaymentInfo }>(
+        `/api/quotes/${quoteToken}/accept`,
+        {
+          method: "POST",
+          timeoutMs: 15_000,
+        }
+      );
+      if (!result.ok) {
+        setErrorMsg(result.errorMessage || "Failed to accept quote. Please try again.");
         return;
       }
       setStatus("ACCEPTED");
-      if (data.payment) {
-        setPaymentInfo(data.payment);
-        if (data.payment.paymentLinkUrl) {
+      if (result.data?.payment) {
+        setPaymentInfo(result.data.payment);
+        if (result.data.payment.paymentLinkUrl) {
           setActivePaymentTab("card");
         } else {
           setActivePaymentTab("bank");
@@ -172,12 +182,15 @@ export function QuoteAcceptanceCard({
     setLoading(true);
     setErrorMsg(null);
     try {
-      const res = await fetch(`/api/quotes/${quoteToken}/decline`, {
-        method: "POST",
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setErrorMsg(data.error || "Failed to update quote. Please try again.");
+      const result = await safeFetchJson<{ error?: string }>(
+        `/api/quotes/${quoteToken}/decline`,
+        {
+          method: "POST",
+          timeoutMs: 15_000,
+        }
+      );
+      if (!result.ok) {
+        setErrorMsg(result.errorMessage || "Failed to update quote. Please try again.");
         return;
       }
       setStatus("DECLINED");
@@ -197,21 +210,24 @@ export function QuoteAcceptanceCard({
     setErrorMsg(null);
 
     try {
-      const res = await fetch(`/api/quotes/${quoteToken}/receipt`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          senderName,
-          bankName: senderBank,
-          reference: transferRef || invoiceNumber,
-          note: transferNote,
-          receiptDataUrl: receiptFileBase64,
-        }),
-      });
+      const result = await safeFetchJson<{ error?: string }>(
+        `/api/quotes/${quoteToken}/receipt`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            senderName,
+            bankName: senderBank,
+            reference: transferRef || invoiceNumber,
+            note: transferNote,
+            receiptDataUrl: receiptFileBase64,
+          }),
+          timeoutMs: 20_000,
+        }
+      );
 
-      const data = await res.json();
-      if (!res.ok) {
-        setErrorMsg(data.error || "Failed to submit receipt proof. Please try again.");
+      if (!result.ok) {
+        setErrorMsg(result.errorMessage || "Failed to submit receipt proof. Please try again.");
         return;
       }
 

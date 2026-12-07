@@ -104,147 +104,149 @@ export async function PATCH(
     }
   }
 
-  // Execute job update
-  const updatedJob = await prisma.job.update({
-    where: { id: job.id },
-    data: updateData,
-  });
+  // Execute job update and completion invoice drafting atomically
+  const { updatedJob, invoice } = await prisma.$transaction(async (tx) => {
+    const txJob = await tx.job.update({
+      where: { id: job.id },
+      data: updateData,
+    });
 
-  // Handle side-effects of COMPLETE: Auto-draft Balance Invoice (for SPLIT quotes) or Full Invoice (for ON_COMPLETE)
-  const existingFullOrBalance = job.invoices.find(
-    (inv) => inv.paymentPhase === "FULL" || inv.paymentPhase === "BALANCE"
-  );
-  let invoice = existingFullOrBalance ?? job.invoices[0];
+    // Handle side-effects of COMPLETE: Auto-draft Balance Invoice (for SPLIT quotes) or Full Invoice (for ON_COMPLETE)
+    const existingFullOrBalance = job.invoices.find(
+      (inv) => inv.paymentPhase === "FULL" || inv.paymentPhase === "BALANCE"
+    );
+    let txInvoice = existingFullOrBalance ?? job.invoices[0];
 
-  const isSplitQuote = job.quote?.billingMode === "SPLIT";
-  const shouldCreateFinalInvoice =
-    status === "COMPLETE" &&
-    !existingFullOrBalance &&
-    (isSplitQuote || job.invoices.length === 0);
+    const isSplitQuote = job.quote?.billingMode === "SPLIT";
+    const shouldCreateFinalInvoice =
+      status === "COMPLETE" &&
+      !existingFullOrBalance &&
+      (isSplitQuote || job.invoices.length === 0);
 
-  if (shouldCreateFinalInvoice) {
-    const invoiceNumber = await getNextInvoiceNumber(session.user.businessId);
-    const dueDate = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000); // Net 30
-    const invoiceCurrency = (job.currency || "NGN").toUpperCase();
+    if (shouldCreateFinalInvoice) {
+      const invoiceNumber = await getNextInvoiceNumber(session.user.businessId, tx);
+      const dueDate = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000); // Net 30
+      const invoiceCurrency = (job.currency || "NGN").toUpperCase();
 
-    const depositInv = job.invoices.find((inv) => inv.paymentPhase === "DEPOSIT");
-    const split =
-      isSplitQuote && job.quote
-        ? computeDepositSplit(job.quote.total, job.quote.depositPercent || 50)
+      const depositInv = job.invoices.find((inv) => inv.paymentPhase === "DEPOSIT");
+      const split =
+        isSplitQuote && job.quote
+          ? computeDepositSplit(job.quote.total, job.quote.depositPercent || 50)
+          : null;
+
+      const finalTotal = split
+        ? depositInv
+          ? Math.max(0, job.quote!.total - depositInv.total)
+          : split.balanceAmount
+        : job.quote?.total ?? job.amount;
+
+      const finalLineItems = split
+        ? JSON.stringify([
+            {
+              id: "balance-1",
+              description: `Final Balance (${split.balancePercent}% of ${formatAmount(job.quote!.total, invoiceCurrency)}) — ${job.description}`,
+              quantity: 1,
+              unitPricePence: finalTotal,
+              lineTotalPence: finalTotal,
+            },
+          ])
+        : job.lineItems || "[]";
+
+      const balanceNote = split
+        ? `Remaining ${split.balancePercent}% balance after ${split.depositPercent}% upfront deposit${depositInv ? ` (${depositInv.invoiceNumber})` : ""}.`
         : null;
 
-    const finalTotal = split
-      ? depositInv
-        ? Math.max(0, job.quote!.total - depositInv.total)
-        : split.balanceAmount
-      : job.quote?.total ?? job.amount;
+      txInvoice = await tx.invoice.create({
+        data: {
+          jobId: job.id,
+          quoteId: job.quoteId,
+          leadId: job.leadId,
+          businessId: session.user.businessId,
+          customerName: job.customerName,
+          customerEmail: job.customerEmail,
+          invoiceNumber,
+          invoiceToken: generateInvoiceToken(),
+          lineItems: finalLineItems,
+          subtotal: split ? finalTotal : job.quote?.subtotal ?? job.amount,
+          discountPence: split ? 0 : job.quote?.discountPence ?? 0,
+          taxRateBps: split ? 0 : job.quote?.taxRateBps ?? 0,
+          taxPence: split ? 0 : job.quote?.taxPence ?? 0,
+          deliveryFeePence: split ? 0 : job.quote?.deliveryFeePence ?? 0,
+          total: finalTotal,
+          currency: invoiceCurrency,
+          paymentPhase: split ? "BALANCE" : "FULL",
+          notes: [balanceNote, job.quote?.notes].filter(Boolean).join("\n\n") || null,
+          status: "DRAFT",
+          dueDate,
+        },
+      });
 
-    const finalLineItems = split
-      ? JSON.stringify([
-          {
-            id: "balance-1",
-            description: `Final Balance (${split.balancePercent}% of ${formatAmount(job.quote!.total, invoiceCurrency)}) — ${job.description}`,
-            quantity: 1,
-            unitPricePence: finalTotal,
-            lineTotalPence: finalTotal,
-          },
-        ])
-      : job.lineItems || "[]";
+      await tx.activityLog.create({
+        data: {
+          businessId: session.user.businessId,
+          leadId: job.leadId,
+          quoteId: job.quoteId,
+          jobId: job.id,
+          invoiceId: txInvoice.id,
+          entityType: "invoice",
+          entityId: txInvoice.id,
+          eventType: "invoice.drafted",
+          status: "SUCCESS",
+          detail: split
+            ? `Final balance invoice ${invoiceNumber} (${split.balancePercent}%) drafted (${formatAmount(finalTotal, invoiceCurrency)})`
+            : `Invoice ${invoiceNumber} automatically drafted (${formatAmount(finalTotal, invoiceCurrency)})`,
+        },
+      });
 
-    const balanceNote = split
-      ? `Remaining ${split.balancePercent}% balance after ${split.depositPercent}% upfront deposit${depositInv ? ` (${depositInv.invoiceNumber})` : ""}.`
-      : null;
+      await tx.activityLog.create({
+        data: {
+          businessId: session.user.businessId,
+          leadId: job.leadId,
+          quoteId: job.quoteId,
+          jobId: job.id,
+          entityType: "job",
+          entityId: job.id,
+          eventType: "job.status_complete",
+          status: "SUCCESS",
+          detail: `Work marked complete. Invoice ${invoiceNumber} drafted.`,
+        },
+      });
+    } else if (status === "IN_PROGRESS") {
+      await tx.activityLog.create({
+        data: {
+          businessId: session.user.businessId,
+          leadId: job.leadId,
+          quoteId: job.quoteId,
+          jobId: job.id,
+          entityType: "job",
+          entityId: job.id,
+          eventType: "job.status_in_progress",
+          status: "SUCCESS",
+          detail: "Job marked as in progress",
+        },
+      });
+    }
 
-    invoice = await prisma.invoice.create({
-      data: {
-        jobId: job.id,
-        quoteId: job.quoteId,
-        leadId: job.leadId,
-        businessId: session.user.businessId,
-        customerName: job.customerName,
-        customerEmail: job.customerEmail,
-        invoiceNumber,
-        invoiceToken: generateInvoiceToken(),
-        lineItems: finalLineItems,
-        subtotal: split ? finalTotal : job.quote?.subtotal ?? job.amount,
-        discountPence: split ? 0 : job.quote?.discountPence ?? 0,
-        taxRateBps: split ? 0 : job.quote?.taxRateBps ?? 0,
-        taxPence: split ? 0 : job.quote?.taxPence ?? 0,
-        deliveryFeePence: split ? 0 : job.quote?.deliveryFeePence ?? 0,
-        total: finalTotal,
-        currency: invoiceCurrency,
-        paymentPhase: split ? "BALANCE" : "FULL",
-        notes: [balanceNote, job.quote?.notes].filter(Boolean).join("\n\n") || null,
-        status: "DRAFT",
-        dueDate,
-      },
-    });
+    if (scheduledDate !== undefined && scheduledDate !== (job.scheduledDate?.toISOString() ?? null)) {
+      await tx.activityLog.create({
+        data: {
+          businessId: session.user.businessId,
+          leadId: job.leadId,
+          quoteId: job.quoteId,
+          jobId: job.id,
+          entityType: "job",
+          entityId: job.id,
+          eventType: "job.rescheduled",
+          status: "SUCCESS",
+          detail: scheduledDate
+            ? `Job scheduled for ${new Date(scheduledDate).toLocaleDateString("en-GB")}`
+            : "Job scheduled date cleared",
+        },
+      });
+    }
 
-    // Log invoice auto-drafted
-    await prisma.activityLog.create({
-      data: {
-        businessId: session.user.businessId,
-        leadId: job.leadId,
-        quoteId: job.quoteId,
-        jobId: job.id,
-        invoiceId: invoice.id,
-        entityType: "invoice",
-        entityId: invoice.id,
-        eventType: "invoice.drafted",
-        status: "SUCCESS",
-        detail: split
-          ? `Final balance invoice ${invoiceNumber} (${split.balancePercent}%) drafted (${formatAmount(finalTotal, invoiceCurrency)})`
-          : `Invoice ${invoiceNumber} automatically drafted (${formatAmount(finalTotal, invoiceCurrency)})`,
-      },
-    });
-
-    // Log job marked complete
-    await prisma.activityLog.create({
-      data: {
-        businessId: session.user.businessId,
-        leadId: job.leadId,
-        quoteId: job.quoteId,
-        jobId: job.id,
-        entityType: "job",
-        entityId: job.id,
-        eventType: "job.status_complete",
-        status: "SUCCESS",
-        detail: `Work marked complete. Invoice ${invoiceNumber} drafted.`,
-      },
-    });
-  } else if (status === "IN_PROGRESS") {
-    await prisma.activityLog.create({
-      data: {
-        businessId: session.user.businessId,
-        leadId: job.leadId,
-        quoteId: job.quoteId,
-        jobId: job.id,
-        entityType: "job",
-        entityId: job.id,
-        eventType: "job.status_in_progress",
-        status: "SUCCESS",
-        detail: "Job marked as in progress",
-      },
-    });
-  }
-
-  if (scheduledDate !== undefined && scheduledDate !== (job.scheduledDate?.toISOString() ?? null)) {
-    await prisma.activityLog.create({
-      data: {
-        businessId: session.user.businessId,
-        leadId: job.leadId,
-        quoteId: job.quoteId,
-        jobId: job.id,
-        entityType: "job",
-        entityId: job.id,
-        eventType: "job.rescheduled",
-        status: "SUCCESS",
-        detail: scheduledDate
-          ? `Job scheduled for ${new Date(scheduledDate).toLocaleDateString("en-GB")}`
-          : "Job scheduled date cleared",
-      },
-    });
-  }
+    return { updatedJob: txJob, invoice: txInvoice };
+  });
 
   return NextResponse.json({ ok: true, job: updatedJob, invoice });
 }

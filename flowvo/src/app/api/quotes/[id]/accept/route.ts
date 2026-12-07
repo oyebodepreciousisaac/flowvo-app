@@ -200,151 +200,173 @@ export async function POST(
     });
   }
 
-  // Atomic conditional status transition to prevent concurrent duplicate accept mutations
-  const transition = await prisma.quote.updateMany({
-    where: { id: quote.id, status: "SENT" },
-    data: {
-      status: "ACCEPTED",
-      acceptedAt: quote.acceptedAt || new Date(),
-    },
+  const billingMode = quote.billingMode || "ON_COMPLETE";
+
+  // Atomically transition quote, update lead, create job, draft upfront invoice, and log activities
+  const txResult = await prisma.$transaction(async (tx) => {
+    const transition = await tx.quote.updateMany({
+      where: { id: quote.id, status: "SENT" },
+      data: {
+        status: "ACCEPTED",
+        acceptedAt: quote.acceptedAt || new Date(),
+      },
+    });
+
+    if (transition.count === 0) {
+      return { conflict: true as const };
+    }
+
+    const updatedQuote = await tx.quote.findUnique({
+      where: { id: quote.id },
+      select: {
+        id: true,
+        status: true,
+        total: true,
+        currency: true,
+        billingMode: true,
+        depositPercent: true,
+        acceptedAt: true,
+      },
+    });
+
+    await tx.lead.update({
+      where: { id: quote.leadId },
+      data: { status: "WON" },
+    });
+
+    let job = quote.jobs[0];
+    if (!job) {
+      job = await tx.job.create({
+        data: {
+          quoteId: quote.id,
+          leadId: quote.leadId,
+          businessId: quote.businessId,
+          customerName: quote.lead.customerName,
+          customerEmail: quote.lead.email,
+          customerPhone: quote.lead.phone,
+          description: quote.lead.serviceType,
+          lineItems: quote.lineItems,
+          amount: quote.total,
+          currency: quoteCurrency,
+          status: "SCHEDULED",
+        },
+      });
+
+      await tx.activityLog.create({
+        data: {
+          businessId: quote.businessId,
+          leadId: quote.leadId,
+          quoteId: quote.id,
+          jobId: job.id,
+          entityType: "job",
+          entityId: job.id,
+          eventType: "job.created",
+          status: "SUCCESS",
+          detail: `Job auto-created from accepted quote (${formatAmount(quote.total, quoteCurrency)})`,
+        },
+      });
+    }
+
+    // Create an immediate invoice when billingMode is ON_ACCEPT (100%) or SPLIT (custom deposit %).
+    // For ON_COMPLETE quotes, the invoice is auto-drafted when work is finished.
+    let invoice =
+      quote.invoices.find((inv) => inv.paymentPhase === "DEPOSIT" || inv.paymentPhase === "FULL") ||
+      null;
+
+    if ((billingMode === "ON_ACCEPT" || billingMode === "SPLIT") && !invoice) {
+      const invoiceNumber = await getNextInvoiceNumber(quote.businessId, tx);
+      const dueDate = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000); // 30 days
+      const isSplit = billingMode === "SPLIT";
+      const split = isSplit ? computeDepositSplit(quote.total, quote.depositPercent || 50) : null;
+
+      const invoiceTotal = split ? split.depositAmount : quote.total;
+      const invoiceLineItems = split
+        ? JSON.stringify([
+            {
+              id: "deposit-1",
+              description: `Upfront Deposit (${split.depositPercent}% of ${formatAmount(quote.total, quoteCurrency)}) — ${quote.lead.serviceType}`,
+              quantity: 1,
+              unitPricePence: split.depositAmount,
+              lineTotalPence: split.depositAmount,
+            },
+          ])
+        : quote.lineItems;
+
+      const splitNote = split
+        ? `Split payment schedule: ${split.depositPercent}% upfront deposit (${formatAmount(split.depositAmount, quoteCurrency)}), remaining ${split.balancePercent}% balance (${formatAmount(split.balanceAmount, quoteCurrency)}) due when work is finished.`
+        : null;
+      const combinedNotes = [splitNote, quote.notes].filter(Boolean).join("\n\n") || null;
+
+      invoice = await tx.invoice.create({
+        data: {
+          quoteId: quote.id,
+          jobId: job.id,
+          leadId: quote.leadId,
+          businessId: quote.businessId,
+          customerName: quote.lead.customerName,
+          customerEmail: quote.lead.email,
+          invoiceNumber,
+          invoiceToken: generateInvoiceToken(),
+          lineItems: invoiceLineItems,
+          subtotal: split ? split.depositAmount : quote.subtotal,
+          discountPence: split ? 0 : quote.discountPence || 0,
+          taxRateBps: split ? 0 : quote.taxRateBps || 0,
+          taxPence: split ? 0 : quote.taxPence || 0,
+          deliveryFeePence: split ? 0 : quote.deliveryFeePence || 0,
+          total: invoiceTotal,
+          currency: quoteCurrency,
+          paymentPhase: isSplit ? "DEPOSIT" : "FULL",
+          notes: combinedNotes,
+          status: "SENT",
+          dueDate,
+        },
+        include: { business: true },
+      });
+
+      await tx.activityLog.create({
+        data: {
+          businessId: quote.businessId,
+          leadId: quote.leadId,
+          quoteId: quote.id,
+          jobId: job.id,
+          invoiceId: invoice.id,
+          entityType: "invoice",
+          entityId: invoice.id,
+          eventType: "invoice.drafted",
+          status: "SUCCESS",
+          detail: split
+            ? `Deposit invoice ${invoiceNumber} (${split.depositPercent}%) created on quote acceptance (${formatAmount(invoiceTotal, quoteCurrency)})`
+            : `Invoice ${invoiceNumber} automatically created for accepted quote (${formatAmount(invoiceTotal, quoteCurrency)})`,
+        },
+      });
+    }
+
+    await tx.activityLog.create({
+      data: {
+        businessId: quote.businessId,
+        leadId: quote.leadId,
+        quoteId: quote.id,
+        entityType: "quote",
+        entityId: quote.id,
+        eventType: "quote.accepted",
+        status: "SUCCESS",
+        detail: `${quote.lead.customerName} accepted your quote (${formatAmount(quote.total, quoteCurrency)})`,
+      },
+    });
+
+    return { conflict: false as const, updatedQuote, job, invoice };
   });
 
-  if (transition.count === 0) {
+  if (txResult.conflict) {
     return NextResponse.json(
       { error: "Quote status changed while processing. Please refresh the page." },
       { status: 409 }
     );
   }
 
-  const updatedQuote = await prisma.quote.findUnique({
-    where: { id: quote.id },
-    select: {
-      id: true,
-      status: true,
-      total: true,
-      currency: true,
-      billingMode: true,
-      depositPercent: true,
-      acceptedAt: true,
-    },
-  });
+  const { updatedQuote, job, invoice } = txResult;
 
-  // Update Lead to WON
-  await prisma.lead.update({
-    where: { id: quote.leadId },
-    data: { status: "WON" },
-  });
-
-  // Create Job if not already created
-  let job = quote.jobs[0];
-  if (!job) {
-    job = await prisma.job.create({
-      data: {
-        quoteId: quote.id,
-        leadId: quote.leadId,
-        businessId: quote.businessId,
-        customerName: quote.lead.customerName,
-        customerEmail: quote.lead.email,
-        customerPhone: quote.lead.phone,
-        description: quote.lead.serviceType,
-        lineItems: quote.lineItems,
-        amount: quote.total,
-        currency: quoteCurrency,
-        status: "SCHEDULED",
-      },
-    });
-
-    await prisma.activityLog.create({
-      data: {
-        businessId: quote.businessId,
-        leadId: quote.leadId,
-        quoteId: quote.id,
-        jobId: job.id,
-        entityType: "job",
-        entityId: job.id,
-        eventType: "job.created",
-        status: "SUCCESS",
-        detail: `Job auto-created from accepted quote (${formatAmount(quote.total, quoteCurrency)})`,
-      },
-    });
-  }
-
-  // Create an immediate invoice when billingMode is ON_ACCEPT (100%) or SPLIT (custom deposit %).
-  // For ON_COMPLETE quotes, the invoice is auto-drafted when work is finished.
-  const billingMode = quote.billingMode || "ON_COMPLETE";
-  let invoice =
-    quote.invoices.find((inv) => inv.paymentPhase === "DEPOSIT" || inv.paymentPhase === "FULL") ||
-    null;
-
-  if ((billingMode === "ON_ACCEPT" || billingMode === "SPLIT") && !invoice) {
-    const invoiceNumber = await getNextInvoiceNumber(quote.businessId);
-    const dueDate = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000); // 30 days
-    const isSplit = billingMode === "SPLIT";
-    const split = isSplit ? computeDepositSplit(quote.total, quote.depositPercent || 50) : null;
-
-    const invoiceTotal = split ? split.depositAmount : quote.total;
-    const invoiceLineItems = split
-      ? JSON.stringify([
-        {
-          id: "deposit-1",
-          description: `Upfront Deposit (${split.depositPercent}% of ${formatAmount(quote.total, quoteCurrency)}) — ${quote.lead.serviceType}`,
-          quantity: 1,
-          unitPricePence: split.depositAmount,
-          lineTotalPence: split.depositAmount,
-        },
-      ])
-      : quote.lineItems;
-
-    const splitNote = split
-      ? `Split payment schedule: ${split.depositPercent}% upfront deposit (${formatAmount(split.depositAmount, quoteCurrency)}), remaining ${split.balancePercent}% balance (${formatAmount(split.balanceAmount, quoteCurrency)}) due when work is finished.`
-      : null;
-    const combinedNotes = [splitNote, quote.notes].filter(Boolean).join("\n\n") || null;
-
-    invoice = await prisma.invoice.create({
-      data: {
-        quoteId: quote.id,
-        jobId: job.id,
-        leadId: quote.leadId,
-        businessId: quote.businessId,
-        customerName: quote.lead.customerName,
-        customerEmail: quote.lead.email,
-        invoiceNumber,
-        invoiceToken: generateInvoiceToken(),
-        lineItems: invoiceLineItems,
-        subtotal: split ? split.depositAmount : quote.subtotal,
-        discountPence: split ? 0 : quote.discountPence || 0,
-        taxRateBps: split ? 0 : quote.taxRateBps || 0,
-        taxPence: split ? 0 : quote.taxPence || 0,
-        deliveryFeePence: split ? 0 : quote.deliveryFeePence || 0,
-        total: invoiceTotal,
-        currency: quoteCurrency,
-        paymentPhase: isSplit ? "DEPOSIT" : "FULL",
-        notes: combinedNotes,
-        status: "SENT",
-        dueDate,
-      },
-      include: { business: true },
-    });
-
-    await prisma.activityLog.create({
-      data: {
-        businessId: quote.businessId,
-        leadId: quote.leadId,
-        quoteId: quote.id,
-        jobId: job.id,
-        invoiceId: invoice.id,
-        entityType: "invoice",
-        entityId: invoice.id,
-        eventType: "invoice.drafted",
-        status: "SUCCESS",
-        detail: split
-          ? `Deposit invoice ${invoiceNumber} (${split.depositPercent}%) created on quote acceptance (${formatAmount(invoiceTotal, quoteCurrency)})`
-          : `Invoice ${invoiceNumber} automatically created for accepted quote (${formatAmount(invoiceTotal, quoteCurrency)})`,
-      },
-    });
-  }
-
-  // Generate online payment link (Paystack / Stripe) if an invoice was created
+  // Generate online payment link (Paystack / Stripe) outside the DB transaction so external I/O never holds locks
   if (invoice && !invoice.paymentLinkUrl) {
     const paymentLinkRes = await generateInvoicePaymentLink({
       invoice,
@@ -357,20 +379,6 @@ export async function POST(
       invoice.paymentReference = paymentLinkRes.paymentReference;
     }
   }
-
-  // Log quote.accepted activity
-  await prisma.activityLog.create({
-    data: {
-      businessId: quote.businessId,
-      leadId: quote.leadId,
-      quoteId: quote.id,
-      entityType: "quote",
-      entityId: quote.id,
-      eventType: "quote.accepted",
-      status: "SUCCESS",
-      detail: `${quote.lead.customerName} accepted your quote (${formatAmount(quote.total, quoteCurrency)})`,
-    },
-  });
 
   void sendPushNotificationToBusiness(quote.businessId, {
     title: `Quote Accepted: ${quote.lead.customerName}`,
