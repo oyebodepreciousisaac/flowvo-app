@@ -7,22 +7,18 @@ import { prisma } from "@/lib/prisma";
 import { getCanonicalOrigin } from "@/lib/security";
 import { formatAmount } from "@/lib/currency";
 import { parseBusinessBankDetails } from "@/lib/bank-details";
-import { getPublicInvoicePrintPath } from "@/lib/invoice";
+import {
+  formatDisplayPaymentReference,
+  getEffectiveInvoiceStatus,
+  getInvoiceDocumentTypeLabel,
+  getPublicInvoicePrintPath,
+} from "@/lib/invoice";
+import { formatAmountInWords, getSafeLogoSrc, hasUsableEmail } from "@/lib/invoice-format";
 import { verifyAndConfirmInvoiceReturnPayment } from "@/lib/invoice-payment";
 import { LineItem } from "@/lib/email-templates/quote-email";
 import { StatusChip } from "@/components/ui/StatusChip";
 import { CustomerInvoicePaymentCard } from "./CustomerInvoicePaymentCard";
-import {
-  Printer,
-  Mail,
-  Phone,
-  Calendar,
-  Building2,
-  FileText,
-  MapPin,
-  Clock,
-  ShieldCheck,
-} from "lucide-react";
+import { Printer, Mail, Phone, MapPin, CheckCircle2, ShieldCheck } from "lucide-react";
 
 interface PageProps {
   params: Promise<{ id: string }>;
@@ -124,15 +120,25 @@ export default async function PublicInvoiceViewPage({ params, searchParams }: Pa
   const currency = (invoice.currency || invoice.business.currency || "NGN").toUpperCase();
   const totalFormatted = formatAmount(invoice.total, currency);
   const subtotalFormatted = formatAmount(invoice.subtotal, currency);
+  const amountInWords = formatAmountInWords(invoice.total, currency);
+  const displayStatus = getEffectiveInvoiceStatus({
+    status: effectiveStatus,
+    dueDate: invoice.dueDate,
+  });
+  const isPaid = displayStatus === "PAID";
+  const docLabel = getInvoiceDocumentTypeLabel({
+    status: displayStatus,
+    taxPence: invoice.taxPence,
+    taxRateBps: invoice.taxRateBps,
+  });
+  const safeLogoSrc = getSafeLogoSrc(invoice.business.logoUrl);
+  const displayPaymentRef = formatDisplayPaymentReference(invoice.paymentReference);
+  const customerPhone = invoice.lead?.phone || invoice.job?.customerPhone || null;
 
   const issueDateFormatted = new Date(invoice.createdAt).toLocaleDateString("en-GB", {
     day: "numeric",
     month: "short",
     year: "numeric",
-  });
-  const issueTimeFormatted = new Date(invoice.createdAt).toLocaleTimeString("en-GB", {
-    hour: "2-digit",
-    minute: "2-digit",
   });
 
   const dueDateFormatted = new Date(invoice.dueDate).toLocaleDateString("en-GB", {
@@ -156,38 +162,50 @@ export default async function PublicInvoiceViewPage({ params, searchParams }: Pa
 
   return (
     <div className="min-h-screen bg-[var(--color-bg)] py-8 md:py-14 px-4 sm:px-6 lg:px-8 text-[var(--color-text)]">
-      <div className="max-w-[760px] w-full mx-auto space-y-6">
-        
+      <div className="max-w-[780px] w-full mx-auto space-y-5">
         {/* Top Floating Helper Actions */}
         <div className="flex items-center justify-between text-xs text-[var(--color-text-secondary)]">
-          <div className="flex items-center gap-2">
-            <span className="font-semibold text-[var(--color-primary)]">Official Document</span>
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="font-semibold text-[var(--color-primary)]">Official {docLabel}</span>
             <span>•</span>
-            <span className="font-mono">#{invoice.invoiceNumber}</span>
+            <span className="font-mono font-semibold text-[var(--color-text)]">
+              {invoice.invoiceNumber}
+            </span>
+            {invoice.paymentPhase === "DEPOSIT" && (
+              <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200 border border-amber-200 dark:border-amber-800">
+                Upfront Deposit
+              </span>
+            )}
+            {invoice.paymentPhase === "BALANCE" && (
+              <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-200 border border-blue-200 dark:border-blue-800">
+                Final Balance
+              </span>
+            )}
           </div>
 
           <Link
             href={getPublicInvoicePrintPath(invoice)}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] hover:bg-[var(--color-surface-muted)] text-[var(--color-text)] font-medium transition-colors shadow-2xs"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] hover:bg-[var(--color-surface-muted)] text-[var(--color-text)] font-medium transition-colors shadow-2xs shrink-0"
           >
             <Printer className="w-3.5 h-3.5 text-[var(--color-text-secondary)]" />
-            <span>Print / PDF</span>
+            <span>{isPaid ? "Print Receipt / PDF" : "Print / PDF"}</span>
           </Link>
         </div>
 
         {/* Main Document Body */}
-        <div className="bg-[var(--color-surface)] border border-[var(--color-border)] rounded-[var(--radius-lg)] shadow-[var(--shadow-raised)] p-6 md:p-10 space-y-8">
-          
+        <div className="bg-[var(--color-surface)] border border-[var(--color-border)] rounded-[var(--radius-lg)] shadow-[var(--shadow-raised)] overflow-hidden">
+          <div className="h-1.5 bg-[var(--color-primary)] w-full" />
+          <div className="p-6 md:p-10 space-y-8">
           {/* Business & Invoice Header */}
           <div className="flex flex-col sm:flex-row justify-between items-start gap-6 pb-6 border-b border-[var(--color-border)]">
             <div className="space-y-3">
               {/* Business Logo or Stylish Initial Icon */}
-              {invoice.business.logoUrl ? (
+              {safeLogoSrc ? (
                 <div className="mb-2">
                   <img
-                    src={invoice.business.logoUrl}
+                    src={safeLogoSrc}
                     alt={invoice.business.name}
                     className="h-12 sm:h-14 w-auto max-w-[220px] object-contain"
                   />
@@ -231,19 +249,34 @@ export default async function PublicInvoiceViewPage({ params, searchParams }: Pa
 
             {/* Invoice Meta */}
             <div className="sm:text-right space-y-2 w-full sm:w-auto">
-              <div className="inline-block sm:block">
-                <StatusChip status={effectiveStatus} />
+              <div className="flex items-center sm:justify-end gap-2">
+                <span className="text-base font-extrabold uppercase tracking-tight text-[var(--color-text)]">
+                  {docLabel}
+                </span>
+                <StatusChip status={displayStatus} />
               </div>
-              <div className="space-y-1 text-xs">
+              <div className="space-y-1 text-xs tabular-nums">
                 <div className="font-mono text-sm font-bold text-[var(--color-text)]">
                   {invoice.invoiceNumber}
                 </div>
                 <div className="text-[var(--color-text-secondary)]">
                   Issued: {issueDateFormatted}
                 </div>
-                <div className="text-[var(--color-text-secondary)]">
-                  Due: <span className="font-semibold text-[var(--color-text)]">{dueDateFormatted}</span>
-                </div>
+                {isPaid && paidAtFormatted ? (
+                  <div className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-semibold sm:justify-end">
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    <span>Paid: {paidAtFormatted}</span>
+                  </div>
+                ) : (
+                  <div className="text-[var(--color-text-secondary)]">
+                    Due: <span className="font-semibold text-[var(--color-text)]">{dueDateFormatted}</span>
+                  </div>
+                )}
+                {isPaid && displayPaymentRef && (
+                  <div className="text-[11px] font-mono text-[var(--color-text-muted)]">
+                    Ref: {displayPaymentRef}
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -257,18 +290,23 @@ export default async function PublicInvoiceViewPage({ params, searchParams }: Pa
               <span className="text-sm font-bold text-[var(--color-text)] block">
                 {invoice.customerName}
               </span>
+              {invoice.lead?.serviceType && (
+                <span className="text-[11px] text-[var(--color-text-secondary)] block mt-0.5">
+                  {invoice.lead.serviceType}
+                </span>
+              )}
             </div>
             <div className="flex flex-wrap items-center gap-4 text-[var(--color-text-secondary)] min-w-0">
-              {invoice.customerEmail && (
+              {hasUsableEmail(invoice.customerEmail) && (
                 <span className="flex items-center gap-1 min-w-0">
                   <Mail className="w-3.5 h-3.5 text-[var(--color-text-muted)] shrink-0" />
                   <span className="break-all">{invoice.customerEmail}</span>
                 </span>
               )}
-              {(invoice.lead?.phone || invoice.job?.customerPhone) && (
+              {customerPhone && (
                 <span className="flex items-center gap-1 shrink-0">
                   <Phone className="w-3.5 h-3.5 text-[var(--color-text-muted)] shrink-0" />
-                  <span>{invoice.lead?.phone || invoice.job?.customerPhone}</span>
+                  <span>{customerPhone}</span>
                 </span>
               )}
             </div>
@@ -284,17 +322,21 @@ export default async function PublicInvoiceViewPage({ params, searchParams }: Pa
             <div className="hidden sm:block overflow-x-auto border border-[var(--color-border)] rounded-[var(--radius-md)]">
               <table className="w-full text-left border-collapse">
                 <thead>
-                  <tr className="bg-[var(--color-surface-muted)] text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-secondary)] border-b border-[var(--color-border)]">
-                    <th className="py-2.5 px-4">Description</th>
+                  <tr className="bg-[#102c24] text-white text-[11px] font-bold uppercase tracking-wider">
+                    <th className="py-2.5 px-3 text-center w-10">#</th>
+                    <th className="py-2.5 pr-4">Description</th>
                     <th className="py-2.5 px-3 text-center">Qty</th>
                     <th className="py-2.5 px-3 text-right">Unit Rate</th>
                     <th className="py-2.5 px-4 text-right">Amount</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[var(--color-border)] text-xs">
+                <tbody className="divide-y divide-[var(--color-border)] text-xs tabular-nums">
                   {lineItems.map((item, idx) => (
-                    <tr key={idx} className="hover:bg-[var(--color-surface-muted)]/50 transition-colors">
-                      <td className="py-3 px-4 font-medium text-[var(--color-text)]">
+                    <tr key={idx} className="even:bg-[var(--color-surface-muted)]/35 hover:bg-[var(--color-surface-muted)]/60 transition-colors">
+                      <td className="py-3 px-3 text-center font-mono text-[11px] text-[var(--color-text-muted)]">
+                        {String(idx + 1).padStart(2, "0")}
+                      </td>
+                      <td className="py-3 pr-4 font-medium text-[var(--color-text)]">
                         {item.description}
                       </td>
                       <td className="py-3 px-3 text-center text-[var(--color-text-secondary)]">
@@ -321,6 +363,9 @@ export default async function PublicInvoiceViewPage({ params, searchParams }: Pa
                 >
                   <div className="space-y-1">
                     <div className="font-semibold text-xs text-[var(--color-text)]">
+                      <span className="font-mono text-[11px] text-[var(--color-text-muted)] mr-1.5">
+                        {String(idx + 1).padStart(2, "0")}.
+                      </span>
                       {item.description}
                     </div>
                     <div className="text-[11px] text-[var(--color-text-muted)] font-mono">
@@ -334,16 +379,30 @@ export default async function PublicInvoiceViewPage({ params, searchParams }: Pa
               ))}
             </div>
 
-            {/* Financial Summary Box */}
-            <div className="pt-3 border-t border-[var(--color-border)] flex flex-col items-end gap-1.5 text-xs">
-              <div className="flex justify-between items-center w-full max-w-[320px] gap-4">
+            <p className="text-center text-[11px] italic text-[var(--color-text-muted)]">
+              — end of itemized breakdown —
+            </p>
+
+            {/* Amount in Words + Financial Summary Box */}
+            <div className="pt-3 border-t border-[var(--color-border)] flex flex-col md:flex-row justify-between items-stretch md:items-start gap-4 text-xs">
+              <div className="flex-1 p-3 rounded-[var(--radius-md)] bg-[var(--color-primary-subtle)]/50 border border-[var(--color-border)]">
+                <span className="block text-[10px] font-bold uppercase tracking-wider text-[var(--color-primary)] mb-0.5">
+                  Amount in Words
+                </span>
+                <p className="text-xs font-semibold text-[var(--color-text)] leading-relaxed">
+                  {amountInWords}
+                </p>
+              </div>
+
+              <div className="flex flex-col items-end gap-1.5 w-full md:w-[300px] shrink-0 tabular-nums">
+              <div className="flex justify-between items-center w-full gap-4">
                 <span className="text-[var(--color-text-secondary)]">Subtotal:</span>
                 <span className="font-mono font-semibold text-[var(--color-text)]">
                   {subtotalFormatted}
                 </span>
               </div>
               {invoice.discountPence > 0 && (
-                <div className="flex justify-between items-center w-full max-w-[320px] gap-4 text-[var(--color-primary)]">
+                <div className="flex justify-between items-center w-full gap-4 text-[var(--color-primary)]">
                   <span>Discount:</span>
                   <span className="font-mono font-semibold">
                     -{formatAmount(invoice.discountPence, currency)}
@@ -351,7 +410,7 @@ export default async function PublicInvoiceViewPage({ params, searchParams }: Pa
                 </div>
               )}
               {invoice.taxPence > 0 && (
-                <div className="flex justify-between items-center w-full max-w-[320px] gap-4">
+                <div className="flex justify-between items-center w-full gap-4">
                   <span className="text-[var(--color-text-secondary)]">
                     Tax ({(invoice.taxRateBps / 100).toFixed(invoice.taxRateBps % 100 === 0 ? 0 : 1)}%):
                   </span>
@@ -361,18 +420,19 @@ export default async function PublicInvoiceViewPage({ params, searchParams }: Pa
                 </div>
               )}
               {invoice.deliveryFeePence > 0 && (
-                <div className="flex justify-between items-center w-full max-w-[320px] gap-4">
+                <div className="flex justify-between items-center w-full gap-4">
                   <span className="text-[var(--color-text-secondary)]">Delivery / Logistics Fee:</span>
                   <span className="font-mono font-semibold text-[var(--color-text)]">
                     {formatAmount(invoice.deliveryFeePence, currency)}
                   </span>
                 </div>
               )}
-              <div className="flex justify-between items-center w-full max-w-[320px] pt-1.5 border-t border-[var(--color-border)] text-sm sm:text-base font-extrabold gap-4">
-                <span className="text-[var(--color-text)]">Total Due:</span>
+              <div className="flex justify-between items-center w-full pt-2 border-t border-[var(--color-border)] text-sm sm:text-base font-extrabold gap-4">
+                <span className="text-[var(--color-text)]">{isPaid ? "Total Paid:" : "Total Due:"}</span>
                 <span className="font-mono text-[var(--color-primary)]">
                   {totalFormatted}
                 </span>
+              </div>
               </div>
             </div>
             {invoice.notes && (
@@ -391,8 +451,7 @@ export default async function PublicInvoiceViewPage({ params, searchParams }: Pa
               invoiceNumber={invoice.invoiceNumber}
               customerName={invoice.customerName}
               totalFormatted={totalFormatted}
-              currency={currency}
-              status={effectiveStatus}
+              status={displayStatus}
               paidAtFormatted={paidAtFormatted}
               paymentReference={invoice.paymentReference}
               paymentLinkUrl={invoice.paymentLinkUrl}
@@ -406,6 +465,25 @@ export default async function PublicInvoiceViewPage({ params, searchParams }: Pa
             />
           </div>
 
+          {/* Official Sign-Off Strip */}
+          <div className="pt-4 border-t border-[var(--color-border)] flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+            <div className="flex items-center gap-2 text-[var(--color-text-secondary)]">
+              <ShieldCheck className="w-4 h-4 text-[var(--color-primary)] shrink-0" />
+              <span>
+                Issued officially by <strong className="text-[var(--color-text)]">{invoice.business.name}</strong>
+              </span>
+            </div>
+            <div className="sm:text-right">
+              <span className="font-serif italic text-sm text-[var(--color-text)] opacity-80 block">
+                {invoice.business.name}
+              </span>
+              <span className="text-[10px] uppercase tracking-wider text-[var(--color-text-muted)]">
+                Authorised Signatory
+              </span>
+            </div>
+          </div>
+
+          </div>
         </div>
 
         {/* Footer / Viral Growth Loop */}

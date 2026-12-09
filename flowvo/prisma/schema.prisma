@@ -43,6 +43,7 @@ model Business {
   acquisitionSource       String?         // "Instagram", "WhatsApp", "LinkedIn", "TikTok", "Facebook", "Google Search", "Referral", "Direct Outreach", "Other"
   onboardingStepSent      Int             @default(0) // 0=welcome only, 1=first-request nudge, 2=first-quote nudge, 3=check-in complete
   lastOnboardingEmailAt   DateTime?
+  adminNotes              String?         // Internal platform owner triage / support notes
   createdAt               DateTime        @default(now())
   updatedAt               DateTime        @updatedAt
   users                   User[]
@@ -289,8 +290,10 @@ model Feedback {
   triggerSource String   @default("BUTTON") // "BUTTON" | "SHAKE"
   pagePath      String?
   deviceInfo    String?
-  status        String   @default("OPEN") // "OPEN" | "REVIEWED" | "RESOLVED"
-  createdAt     DateTime @default(now())
+  status        String    @default("OPEN") // "OPEN" | "REVIEWED" | "RESOLVED"
+  adminNotes    String?   // Platform owner triage / resolution notes
+  resolvedAt    DateTime?
+  createdAt     DateTime  @default(now())
   updatedAt     DateTime @updatedAt
 
   @@index([businessId, createdAt])

@@ -298,6 +298,70 @@ describe("Feedback API, Shake Reports, Admin Feedback & Registration Attribution
     expect(res.status).toBe(401);
   });
 
+  it("enforces fail-closed auth and allows admin triage notes + resolvedAt updates", async () => {
+    const { PATCH: patchBiz } = await import("@/app/api/admin/businesses/[id]/route");
+    const { PATCH: patchFb } = await import("@/app/api/admin/feedback/[id]/route");
+
+    mockCookiesMap.clear();
+    mockCookiesMap.set("flowvo_session", sessionCookieValue!);
+    const nonAdminBizRes = await patchBiz(
+      new NextRequest(`http://localhost:3000/api/admin/businesses/${businessAId}`, {
+        method: "PATCH",
+        headers: {
+          "content-type": "application/json",
+          origin: "http://localhost:3000",
+        },
+        body: JSON.stringify({ adminNotes: "Unauthorized note" }),
+      }),
+      { params: Promise.resolve({ id: businessAId }) }
+    );
+    expect(nonAdminBizRes.status).toBe(401);
+
+    const prevAdminEmails = process.env.PLATFORM_ADMIN_EMAILS;
+    const ownerA = await prisma.user.findFirst({ where: { businessId: businessAId } });
+    process.env.PLATFORM_ADMIN_EMAILS = ownerA!.email;
+
+    try {
+      const bizRes = await patchBiz(
+        new NextRequest(`http://localhost:3000/api/admin/businesses/${businessAId}`, {
+          method: "PATCH",
+          headers: {
+            "content-type": "application/json",
+            origin: "http://localhost:3000",
+          },
+          body: JSON.stringify({ adminNotes: "Verified Nigerian merchant subaccount" }),
+        }),
+        { params: Promise.resolve({ id: businessAId }) }
+      );
+      expect(bizRes.status).toBe(200);
+      const bizJson = await bizRes.json();
+      expect(bizJson.business.adminNotes).toBe("Verified Nigerian merchant subaccount");
+
+      const fbRes = await patchFb(
+        new NextRequest(`http://localhost:3000/api/admin/feedback/${createdFeedbackId}`, {
+          method: "PATCH",
+          headers: {
+            "content-type": "application/json",
+            origin: "http://localhost:3000",
+          },
+          body: JSON.stringify({
+            status: "RESOLVED",
+            adminNotes: "Fixed quote modal spacing",
+          }),
+        }),
+        { params: Promise.resolve({ id: createdFeedbackId }) }
+      );
+      expect(fbRes.status).toBe(200);
+      const fbJson = await fbRes.json();
+      expect(fbJson.feedback.status).toBe("RESOLVED");
+      expect(fbJson.feedback.adminNotes).toBe("Fixed quote modal spacing");
+      expect(fbJson.feedback.resolvedAt).toBeTruthy();
+    } finally {
+      if (prevAdminEmails === undefined) delete process.env.PLATFORM_ADMIN_EMAILS;
+      else process.env.PLATFORM_ADMIN_EMAILS = prevAdminEmails;
+    }
+  });
+
   it("rejects unauthorized onboarding cron requests when CRON_SECRET is set", async () => {
     const prevSecret = process.env.CRON_SECRET;
     process.env.CRON_SECRET = "test-cron-secret-value";

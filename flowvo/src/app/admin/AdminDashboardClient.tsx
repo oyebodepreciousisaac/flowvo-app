@@ -34,6 +34,9 @@ import { calculateMultiCurrencyTotals, formatAmount } from "@/lib/currency";
 import { AdminAnalyticsCharts } from "@/components/admin/AdminAnalyticsCharts";
 
 export type AdminTab = "businesses" | "users" | "operations" | "feedback";
+export type FeedbackStatusFilter = "ALL" | "OPEN" | "REVIEWED" | "RESOLVED";
+export type FeedbackCategoryFilter = "ALL" | "BUG" | "FEATURE" | "UX" | "GENERAL" | "TESTIMONIAL";
+
 export interface AdminFeedbackItem {
   id: string;
   category: string;
@@ -43,6 +46,8 @@ export interface AdminFeedbackItem {
   pagePath: string | null;
   deviceInfo: string | null;
   status: string;
+  adminNotes: string | null;
+  resolvedAt: string | null;
   createdAt: string;
   businessName: string;
   businessSlug: string;
@@ -106,6 +111,10 @@ export interface AdminBusinessItem {
   paymentGateway: string;
   paymentsEnabled: boolean;
   isPaymentReady: boolean;
+  acquisitionSource: string | null;
+  onboardingStepSent: number;
+  lastOnboardingEmailAt: string | null;
+  adminNotes: string | null;
   createdAt: string;
   users: AdminUserItem[];
   counts: {
@@ -180,6 +189,8 @@ interface AdminDashboardClientProps {
     payment: PaymentFilter;
     sort: SortMode;
     opFilter: OperationFilter;
+    fbStatus: FeedbackStatusFilter;
+    fbCategory: FeedbackCategoryFilter;
   };
   pagination: {
     page: number;
@@ -225,6 +236,13 @@ function formatEventLabel(eventType: string): string {
   return eventType.replace(/\./g, " · ");
 }
 
+function formatOnboardingStage(step: number): string {
+  if (step >= 3) return "Onboarding: Check-in Done";
+  if (step === 2) return "Onboarding: Quote Nudge";
+  if (step === 1) return "Onboarding: Request Nudge";
+  return "Onboarding: Welcome Only";
+}
+
 function csvCell(value: unknown): string {
   const str = String(value ?? "").replace(/"/g, '""');
   return `"${str}"`;
@@ -249,23 +267,44 @@ export function AdminDashboardClient({
   const [showCustomDates, setShowCustomDates] = useState(filters.range === "custom");
   const [expandedBizId, setExpandedBizId] = useState<string | null>(null);
   const [updatingFeedbackId, setUpdatingFeedbackId] = useState<string | null>(null);
+  const [feedbackNoteDrafts, setFeedbackNoteDrafts] = useState<Record<string, string>>({});
+  const [editingBizNoteId, setEditingBizNoteId] = useState<string | null>(null);
+  const [bizNoteDrafts, setBizNoteDrafts] = useState<Record<string, string>>({});
+  const [savingBizNoteId, setSavingBizNoteId] = useState<string | null>(null);
 
-  async function handleUpdateFeedbackStatus(
+  async function handleUpdateFeedback(
     id: string,
-    status: "OPEN" | "REVIEWED" | "RESOLVED"
+    payload: { status?: "OPEN" | "REVIEWED" | "RESOLVED"; adminNotes?: string | null }
   ) {
     setUpdatingFeedbackId(id);
     try {
       const res = await fetch(`/api/admin/feedback/${id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status }),
+        body: JSON.stringify(payload),
       });
       if (res.ok) {
         router.refresh();
       }
     } finally {
       setUpdatingFeedbackId(null);
+    }
+  }
+
+  async function handleSaveBusinessAdminNote(id: string, note: string) {
+    setSavingBizNoteId(id);
+    try {
+      const res = await fetch(`/api/admin/businesses/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ adminNotes: note.trim() || null }),
+      });
+      if (res.ok) {
+        setEditingBizNoteId(null);
+        router.refresh();
+      }
+    } finally {
+      setSavingBizNoteId(null);
     }
   }
 
@@ -281,6 +320,8 @@ export function AdminDashboardClient({
       payment: PaymentFilter;
       sort: SortMode;
       opFilter: OperationFilter;
+      fbStatus: FeedbackStatusFilter;
+      fbCategory: FeedbackCategoryFilter;
       page: number;
     }>
   ) {
@@ -295,6 +336,8 @@ export function AdminDashboardClient({
       payment: updates.payment ?? filters.payment,
       sort: updates.sort ?? filters.sort,
       opFilter: updates.opFilter ?? filters.opFilter,
+      fbStatus: updates.fbStatus ?? filters.fbStatus,
+      fbCategory: updates.fbCategory ?? filters.fbCategory,
       page: updates.page ?? 1,
     };
 
@@ -311,6 +354,8 @@ export function AdminDashboardClient({
     if (next.payment !== "ALL") params.set("payment", next.payment);
     if (next.sort !== "NEWEST") params.set("sort", next.sort);
     if (next.opFilter !== "ALL") params.set("opFilter", next.opFilter);
+    if (next.fbStatus !== "ALL") params.set("fbStatus", next.fbStatus);
+    if (next.fbCategory !== "ALL") params.set("fbCategory", next.fbCategory);
     if (next.page > 1) params.set("page", String(next.page));
 
     const qs = params.toString();
@@ -351,12 +396,14 @@ export function AdminDashboardClient({
         formatDateTimeShort(a.occurredAt),
       ]);
     } else if (filters.tab === "feedback") {
-      headers = ["Status", "Category", "Title", "Message", "Business", "Reporter", "Trigger", "Page", "Device", "Created At"];
+      headers = ["Status", "Category", "Title", "Message", "Admin Notes", "Resolved At", "Business", "Reporter", "Trigger", "Page", "Device", "Created At"];
       rows = feedbackItems.map((fb) => [
         fb.status,
         fb.category,
         fb.title,
         fb.message,
+        fb.adminNotes || "",
+        fb.resolvedAt ? formatDateTimeShort(fb.resolvedAt) : "",
         fb.businessName,
         fb.userName || fb.userEmail,
         fb.triggerSource,
@@ -365,7 +412,7 @@ export function AdminDashboardClient({
         formatDateTimeShort(fb.createdAt),
       ]);
     } else {
-      headers = ["Business", "Owner", "Email", "Category", "Currency", "Gateway", "Requests", "Quotes", "Work", "Invoices", "Paid Amount", "Joined"];
+      headers = ["Business", "Owner", "Email", "Category", "Currency", "Gateway", "Payment Ready", "Source", "Onboarding", "Requests", "Quotes", "Work", "Invoices", "Paid Amount", "Admin Notes", "Joined"];
       rows = businesses.map((b) => {
         const owner = b.users[0];
         const paid = calculateMultiCurrencyTotals(b.paidInvoices, b.currency);
@@ -376,11 +423,15 @@ export function AdminDashboardClient({
           getCategoryLabel(b.businessCategory),
           b.currency,
           b.paymentsEnabled && b.paymentGateway !== "MANUAL" ? b.paymentGateway : "Manual Bank",
+          b.isPaymentReady ? "Yes" : "Needs Setup",
+          b.acquisitionSource || "Unspecified",
+          formatOnboardingStage(b.onboardingStepSent),
           String(b.counts.leads),
           String(b.counts.quotes),
           String(b.counts.jobs),
           String(b.counts.invoices),
           formatAmount(paid.convertedTotal, b.currency),
+          b.adminNotes || "",
           formatDateShort(b.createdAt),
         ];
       });
@@ -403,7 +454,9 @@ export function AdminDashboardClient({
     filters.category !== "ALL" ||
     filters.payment !== "ALL" ||
     filters.sort !== "NEWEST" ||
-    filters.opFilter !== "ALL";
+    filters.opFilter !== "ALL" ||
+    filters.fbStatus !== "ALL" ||
+    filters.fbCategory !== "ALL";
 
   return (
     <div className={`space-y-5 sm:space-y-6 transition-opacity ${isPending ? "opacity-75" : "opacity-100"}`}>
@@ -909,6 +962,14 @@ export function AdminDashboardClient({
                               Needs Payment Setup
                             </span>
                           )}
+                          {biz.acquisitionSource && (
+                            <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-sky-50 text-sky-700 dark:bg-sky-950/40 dark:text-sky-300 border border-sky-200 dark:border-sky-800">
+                              Via: {biz.acquisitionSource}
+                            </span>
+                          )}
+                          <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-[var(--color-bg)] border border-[var(--color-border)] text-[var(--color-text-secondary)]">
+                            {formatOnboardingStage(biz.onboardingStepSent)}
+                          </span>
                         </div>
 
                         <p className="text-xs text-[var(--color-text-secondary)] break-words">
@@ -955,6 +1016,24 @@ export function AdminDashboardClient({
 
                         <button
                           type="button"
+                          onClick={() => {
+                            if (editingBizNoteId === biz.id) {
+                              setEditingBizNoteId(null);
+                            } else {
+                              setEditingBizNoteId(biz.id);
+                              setBizNoteDrafts((prev) => ({
+                                ...prev,
+                                [biz.id]: prev[biz.id] ?? biz.adminNotes ?? "",
+                              }));
+                            }
+                          }}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-[var(--color-border)] bg-[var(--color-bg)] hover:bg-[var(--color-surface-muted)] text-xs font-semibold text-[var(--color-text-secondary)] hover:text-[var(--color-text)] cursor-pointer shrink-0"
+                        >
+                          <span>{biz.adminNotes ? "Edit Note" : "Owner Note"}</span>
+                        </button>
+
+                        <button
+                          type="button"
                           onClick={() => setExpandedBizId(isExpanded ? null : biz.id)}
                           className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-muted)] hover:bg-[var(--color-border)]/40 text-xs font-semibold text-[var(--color-text)] cursor-pointer shrink-0"
                         >
@@ -967,6 +1046,55 @@ export function AdminDashboardClient({
                         </button>
                       </div>
                     </div>
+
+                    {biz.adminNotes && editingBizNoteId !== biz.id && (
+                      <div className="mt-2.5 px-3 py-2 rounded-xl bg-[var(--color-bg)] border border-[var(--color-border)] text-xs text-[var(--color-text-secondary)]">
+                        <span className="font-bold text-[var(--color-text)] mr-1.5">Owner Note:</span>
+                        <span>{biz.adminNotes}</span>
+                      </div>
+                    )}
+
+                    {editingBizNoteId === biz.id && (
+                      <div className="mt-3 pt-3 border-t border-[var(--color-border)] space-y-2">
+                        <label className="block text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-muted)]">
+                          Internal Owner Support / Waitlist Note — {biz.name}
+                        </label>
+                        <div className="flex flex-col sm:flex-row gap-2">
+                          <input
+                            type="text"
+                            maxLength={1000}
+                            value={bizNoteDrafts[biz.id] ?? biz.adminNotes ?? ""}
+                            onChange={(e) =>
+                              setBizNoteDrafts((prev) => ({ ...prev, [biz.id]: e.target.value }))
+                            }
+                            placeholder="e.g. Called owner on WhatsApp, helping verify bank subaccount..."
+                            className="flex-1 h-9 px-3 text-xs rounded-xl border border-[var(--color-border)] bg-[var(--color-bg)] text-[var(--color-text)]"
+                          />
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              disabled={savingBizNoteId === biz.id}
+                              onClick={() =>
+                                void handleSaveBusinessAdminNote(
+                                  biz.id,
+                                  bizNoteDrafts[biz.id] ?? biz.adminNotes ?? ""
+                                )
+                              }
+                              className="h-9 px-3.5 rounded-xl bg-[var(--color-primary)] hover:bg-[var(--color-primary-hover)] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                            >
+                              {savingBizNoteId === biz.id ? "Saving..." : "Save Note"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditingBizNoteId(null)}
+                              className="h-9 px-3 rounded-xl border border-[var(--color-border)] text-xs font-semibold text-[var(--color-text-secondary)] cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    )}
 
                     {isExpanded && (
                       <div className="mt-3 pt-3 border-t border-[var(--color-border)] space-y-2">
@@ -1156,13 +1284,53 @@ export function AdminDashboardClient({
       {/* TAB 4: FEEDBACK & BUG REPORTS */}
       {filters.tab === "feedback" && (
         <div className="bg-[var(--color-surface)] border border-[var(--color-border)] rounded-2xl overflow-hidden shadow-xs">
+          <div className="px-4 sm:px-5 py-3 border-b border-[var(--color-border)] bg-[var(--color-surface-muted)]/40 flex flex-wrap items-center justify-between gap-2">
+            <div className="inline-flex rounded-xl border border-[var(--color-border)] bg-[var(--color-bg)] p-0.5 text-[11px]">
+              {(["ALL", "OPEN", "REVIEWED", "RESOLVED"] as const).map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => navigateWithParams({ fbStatus: st, page: 1 })}
+                  className={`px-2.5 py-1 rounded-lg font-semibold cursor-pointer ${
+                    filters.fbStatus === st
+                      ? "bg-[var(--color-primary)] text-white"
+                      : "text-[var(--color-text-secondary)] hover:text-[var(--color-text)]"
+                  }`}
+                >
+                  {st === "ALL" ? "All Status" : st}
+                </button>
+              ))}
+            </div>
+
+            <select
+              value={filters.fbCategory}
+              onChange={(e) =>
+                navigateWithParams({
+                  fbCategory: e.target.value as FeedbackCategoryFilter,
+                  page: 1,
+                })
+              }
+              aria-label="Filter feedback by category"
+              className="h-8 px-2.5 text-xs rounded-xl border border-[var(--color-border)] bg-[var(--color-bg)] text-[var(--color-text)]"
+            >
+              <option value="ALL">All Types</option>
+              <option value="BUG">Bugs</option>
+              <option value="FEATURE">Features</option>
+              <option value="UX">UX</option>
+              <option value="TESTIMONIAL">Testimonials</option>
+              <option value="GENERAL">General</option>
+            </select>
+          </div>
+
           {feedbackItems.length === 0 ? (
             <div className="p-8 text-center text-sm text-[var(--color-text-muted)]">
-              No feedback or bug reports submitted yet.
+              No feedback or bug reports match the selected filters.
             </div>
           ) : (
             <ul className="divide-y divide-[var(--color-border)]">
-              {feedbackItems.map((fb) => (
+              {feedbackItems.map((fb) => {
+                const draftNote = feedbackNoteDrafts[fb.id] ?? fb.adminNotes ?? "";
+                return (
                 <li
                   key={fb.id}
                   className="p-4 sm:px-5 sm:py-4 space-y-2.5 hover:bg-[var(--color-surface-muted)]/30"
@@ -1197,7 +1365,7 @@ export function AdminDashboardClient({
                           key={st}
                           type="button"
                           disabled={updatingFeedbackId === fb.id}
-                          onClick={() => void handleUpdateFeedbackStatus(fb.id, st)}
+                          onClick={() => void handleUpdateFeedback(fb.id, { status: st })}
                           className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
                             fb.status === st
                               ? st === "RESOLVED"
@@ -1226,10 +1394,41 @@ export function AdminDashboardClient({
                       <span className="font-mono">Page: {fb.pagePath}</span>
                     )}
                     {fb.deviceInfo && <span>{fb.deviceInfo}</span>}
-                    <span>{formatDateTimeShort(fb.createdAt)}</span>
+                    <span>Submitted {formatDateTimeShort(fb.createdAt)}</span>
+                    {fb.resolvedAt && (
+                      <span className="text-emerald-700 dark:text-emerald-400 font-semibold">
+                        Resolved {formatDateTimeShort(fb.resolvedAt)}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="pt-1.5 flex flex-col sm:flex-row gap-2">
+                    <input
+                      type="text"
+                      maxLength={1000}
+                      value={draftNote}
+                      onChange={(e) =>
+                        setFeedbackNoteDrafts((prev) => ({ ...prev, [fb.id]: e.target.value }))
+                      }
+                      placeholder="Add internal triage / resolution note..."
+                      className="flex-1 h-8 px-3 text-xs rounded-xl border border-[var(--color-border)] bg-[var(--color-bg)] text-[var(--color-text)]"
+                    />
+                    <button
+                      type="button"
+                      disabled={updatingFeedbackId === fb.id}
+                      onClick={() =>
+                        void handleUpdateFeedback(fb.id, {
+                          adminNotes: draftNote.trim() || null,
+                        })
+                      }
+                      className="h-8 px-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-muted)] hover:bg-[var(--color-border)]/40 text-[11px] font-semibold text-[var(--color-text)] cursor-pointer shrink-0 disabled:opacity-50"
+                    >
+                      Save Note
+                    </button>
                   </div>
                 </li>
-              ))}
+                );
+              })}
             </ul>
           )}
         </div>

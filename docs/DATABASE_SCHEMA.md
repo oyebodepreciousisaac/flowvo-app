@@ -76,6 +76,7 @@ Top-level multi-tenant workspace for a custom-order maker, freelancer, tradesper
 | `acquisitionSource` | String? | | Optional signup attribution channel (`"Instagram"`, `"LinkedIn"`, `"Referral"`, etc.) |
 | `onboardingStepSent` | Int | `@default(0)` | Highest behaviour-based onboarding nudge stage sent (`0`..`3`) |
 | `lastOnboardingEmailAt` | DateTime? | | Timestamp of last onboarding email sent (enforces 20h cooldown) |
+| `adminNotes` | String? | | Internal platform owner triage / support notes |
 | `createdAt` / `updatedAt` | DateTime | `@default(now())` / `@updatedAt` | Timestamps |
 
 ### 2.2 `User`, `Session`, `PasswordResetToken`
@@ -106,7 +107,7 @@ Invoices auto-created on acceptance (`ON_ACCEPT` -> `FULL`, `SPLIT` -> `DEPOSIT`
 ### 2.7 `ReviewRequest`, `ActivityLog` & `Feedback`
 - `ReviewRequest`: `id`, `invoiceId`, `jobId?`, `businessId`, `customerName`, `customerEmail`, `status` (`PENDING` | `SENT` | `REMINDER_SENT`), `sentAt?`, `reminderSentAt?`, `unsubscribeToken` (`@unique`), `unsubscribedAt?`.
 - `ActivityLog`: `id`, `businessId`, `leadId?`, `jobId?`, `quoteId?`, `invoiceId?`, `entityType`, `entityId`, `eventType`, `status`, `detail?`, `notificationRead` (`@default(false)`), `notificationDismissed` (`@default(false)`), `occurredAt`.
-- `Feedback`: `id`, `businessId`, `userId`, `category` (`BUG` | `FEATURE` | `UX` | `GENERAL` | `TESTIMONIAL`), `title`, `message`, `triggerSource` (`@default("BUTTON")`: `"BUTTON"` | `"SHAKE"`), `pagePath?`, `deviceInfo?`, `status` (`@default("OPEN")`: `"OPEN"` | `"REVIEWED"` | `"RESOLVED"`), `createdAt`, `updatedAt`.
+- `Feedback`: `id`, `businessId`, `userId`, `category` (`BUG` | `FEATURE` | `UX` | `GENERAL` | `TESTIMONIAL`), `title`, `message`, `triggerSource` (`@default("BUTTON")`: `"BUTTON"` | `"SHAKE"`), `pagePath?`, `deviceInfo?`, `status` (`@default("OPEN")`: `"OPEN"` | `"REVIEWED"` | `"RESOLVED"`), `adminNotes?`, `resolvedAt?`, `createdAt`, `updatedAt`.
 
 ---
 

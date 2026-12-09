@@ -294,9 +294,11 @@ export function BusinessProfileForm({
     initialBankNotes = cleanNotesText(initialBusiness.paymentDetails) || "";
   }
 
-  const [bankCode, setBankCode] = useState(initialBusiness.bankCode || "058");
+  const [bankCode, setBankCode] = useState(
+    initialBusiness.bankCode || initialParsedBank.bankCode || ""
+  );
   const [bankName, setBankName] = useState(
-    initialBusiness.bankName || initialParsedBank.bankName || "Guaranty Trust Bank"
+    initialBusiness.bankName || initialParsedBank.bankName || ""
   );
   const [bankAccountNumber, setBankAccountNumber] = useState(
     initialBusiness.bankAccountNumber || initialParsedBank.accountNumber || ""
@@ -557,13 +559,22 @@ export function BusinessProfileForm({
         unitPricePence: Math.max(0, Math.round(p.unitPricePence)),
       }));
 
-    const paymentDetailsJson = JSON.stringify({
-      bankName: bankName.trim(),
-      accountName: bankAccountName.trim(),
-      accountNumber: bankAccountNumber.trim(),
-      bankCode: bankCode.trim(),
-      notes: paymentNotes.trim(),
-    });
+    const hasAnyBankInfo = Boolean(
+      bankAccountNumber.trim() ||
+        bankAccountName.trim() ||
+        paymentNotes.trim() ||
+        (bankName.trim() && bankCode.trim())
+    );
+
+    const paymentDetailsJson = hasAnyBankInfo
+      ? JSON.stringify({
+          bankName: bankName.trim(),
+          accountName: bankAccountName.trim(),
+          accountNumber: bankAccountNumber.trim(),
+          bankCode: bankCode.trim(),
+          notes: paymentNotes.trim(),
+        })
+      : null;
 
     try {
       const safeName = name.trim() || initialBusiness.name;
@@ -603,6 +614,46 @@ export function BusinessProfileForm({
       if (paystackSecretKey) paymentsPayload.paystackSecretKey = paystackSecretKey.trim();
       if (stripeSecretKey) paymentsPayload.stripeSecretKey = stripeSecretKey.trim();
 
+      // If saving Nigerian Payment Settings with a 10-digit NUBAN and online cards ON,
+      // automatically link/refresh the Paystack subaccount when not yet linked.
+      let subaccountAutoWarning: string | null = null;
+      if (
+        (!activeSection || activeSection === "payments") &&
+        enableOnlineCards &&
+        paymentGateway === "PAYSTACK" &&
+        country === "NG" &&
+        !paystackSubaccountCode &&
+        !paystackSecretKey &&
+        !hasPaystackSecret &&
+        bankCode.trim() &&
+        /^\d{10}$/.test(bankAccountNumber.trim())
+      ) {
+        try {
+          const subRes = await fetch("/api/business/subaccount", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              bankCode: bankCode.trim(),
+              bankName: bankName.trim() || "Settlement Bank",
+              accountNumber: bankAccountNumber.trim(),
+            }),
+          });
+          const subData = await subRes.json().catch(() => ({}));
+          if (subRes.ok && subData.subaccountCode) {
+            setPaystackSubaccountCode(subData.subaccountCode);
+            if (subData.accountName) {
+              setBankAccountName(subData.accountName);
+              paymentsPayload.bankAccountName = subData.accountName;
+            }
+            setSubaccountSuccessMsg(`Bank linked! Direct payouts active (${subData.subaccountCode}).`);
+          } else if (subData.error) {
+            subaccountAutoWarning = subData.error;
+          }
+        } catch {
+          subaccountAutoWarning = "Bank details saved, but Paystack direct payout linking could not complete right now.";
+        }
+      }
+
       const automationPayload: Record<string, unknown> = {
         googleReviewUrl: googleReviewUrl.trim() || null,
         quoteFollowUpDelayDays: Number(quoteFollowUpDelayDays),
@@ -636,7 +687,11 @@ export function BusinessProfileForm({
         return;
       }
 
-      setSuccessMsg("Settings saved successfully.");
+      setSuccessMsg(
+        subaccountAutoWarning
+          ? `Settings saved, but Paystack payout linking needs attention: ${subaccountAutoWarning}`
+          : "Settings saved successfully."
+      );
       if (paystackSecretKey) setHasPaystackSecret(true);
       if (stripeSecretKey) setHasStripeSecret(true);
       setPaystackSecretKey("");
@@ -1216,11 +1271,14 @@ export function BusinessProfileForm({
                         const code = e.target.value;
                         setBankCode(code);
                         const match = banksList.find((b) => b.code === code);
-                        if (match) setBankName(match.name);
-                        if (bankAccountNumber.length === 10) handleResolveAccount(bankAccountNumber, code);
+                        setBankName(match ? match.name : "");
+                        if (code && bankAccountNumber.trim().length === 10) {
+                          handleResolveAccount(bankAccountNumber, code);
+                        }
                       }}
                       className="w-full h-10 px-3 text-xs rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text)]"
                     >
+                      <option value="">Select your bank...</option>
                       {banksList.map((b) => (
                         <option key={b.code} value={b.code}>
                           {b.name}
@@ -1344,6 +1402,16 @@ export function BusinessProfileForm({
 
               {enableOnlineCards && (
                 <div className="space-y-3 pt-2 border-t border-[var(--color-border)]">
+                  {country === "NG" &&
+                    paymentGateway !== "STRIPE" &&
+                    !paystackSubaccountCode &&
+                    !paystackSecretKey &&
+                    !hasPaystackSecret && (
+                      <div className="p-3 rounded-[var(--radius-md)] bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-xs text-amber-900 dark:text-amber-200">
+                        <strong>Link your bank first:</strong> Enter your 10-digit NUBAN above and tap{" "}
+                        <strong>Activate Direct Payouts</strong> so online Paystack payments settle straight into your bank account.
+                      </div>
+                    )}
                   <div>
                     <label className="block text-[11px] font-semibold text-[var(--color-text-secondary)] uppercase mb-1">
                       Online Payment Method

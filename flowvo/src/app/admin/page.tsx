@@ -17,6 +17,7 @@ import {
   type ParsedAdminDateRange,
 } from "@/lib/admin-telemetry";
 import { calculateMultiCurrencyTotals, convertCurrency } from "@/lib/currency";
+import { parseBusinessBankDetails } from "@/lib/bank-details";
 import { SettlevoLogo } from "@/components/brand/SettlevoLogo";
 import { ThemeToggle } from "@/components/layout/ThemeToggle";
 import { AdminLogoutButton } from "./AdminLogoutButton";
@@ -51,7 +52,30 @@ interface SearchParamsShape {
   payment?: string;
   sort?: string;
   opFilter?: string;
+  fbStatus?: string;
+  fbCategory?: string;
   page?: string;
+}
+
+type FeedbackStatusFilter = "ALL" | "OPEN" | "REVIEWED" | "RESOLVED";
+type FeedbackCategoryFilter = "ALL" | "BUG" | "FEATURE" | "UX" | "GENERAL" | "TESTIMONIAL";
+
+function normalizeFeedbackStatus(raw?: string): FeedbackStatusFilter {
+  if (raw === "OPEN" || raw === "REVIEWED" || raw === "RESOLVED") return raw;
+  return "ALL";
+}
+
+function normalizeFeedbackCategory(raw?: string): FeedbackCategoryFilter {
+  if (
+    raw === "BUG" ||
+    raw === "FEATURE" ||
+    raw === "UX" ||
+    raw === "GENERAL" ||
+    raw === "TESTIMONIAL"
+  ) {
+    return raw;
+  }
+  return "ALL";
 }
 
 function normalizeTab(raw?: string): AdminTab {
@@ -115,7 +139,7 @@ function buildSqlBusinessPredicate(params: {
     conditions.push(Prisma.sql`(b."paymentsEnabled" = false OR b."paymentGateway" = 'MANUAL')`);
   } else if (params.paymentFilter === "NEEDS_SETUP") {
     conditions.push(
-      Prisma.sql`b."paymentsEnabled" = false AND b."bankAccountNumber" IS NULL AND b."paymentDetails" IS NULL AND b."paystackSubaccountCode" IS NULL`
+      Prisma.sql`NOT ((b."paymentsEnabled" = true AND b."paymentGateway" <> 'MANUAL') OR b."bankAccountNumber" IS NOT NULL OR b."paystackSubaccountCode" IS NOT NULL OR (b."paymentDetails" IS NOT NULL AND b."paymentDetails" LIKE '%"accountNumber"%'))`
     );
   } else if (params.paymentFilter === "PAID_ONLY") {
     if (params.dateRange.startDate && params.dateRange.endDate) {
@@ -321,6 +345,8 @@ export default async function PlatformAdminPage({
   const paymentFilter = normalizePaymentFilter(sp.payment);
   const sortMode = normalizeSort(sp.sort);
   const opFilter = normalizeOpFilter(sp.opFilter);
+  const fbStatus = normalizeFeedbackStatus(sp.fbStatus);
+  const fbCategory = normalizeFeedbackCategory(sp.fbCategory);
 
   const signedInActor = adminSession?.username
     ? `admin:${adminSession.username}`
@@ -344,10 +370,17 @@ export default async function PlatformAdminPage({
       ? { OR: [{ paymentsEnabled: false }, { paymentGateway: "MANUAL" }] }
       : paymentFilter === "NEEDS_SETUP"
       ? {
-          paymentsEnabled: false,
-          bankAccountNumber: null,
-          paymentDetails: null,
-          paystackSubaccountCode: null,
+          AND: [
+            { OR: [{ paymentsEnabled: false }, { paymentGateway: "MANUAL" }] },
+            { bankAccountNumber: null },
+            { paystackSubaccountCode: null },
+            {
+              OR: [
+                { paymentDetails: null },
+                { NOT: { paymentDetails: { contains: "accountNumber" } } },
+              ],
+            },
+          ],
         }
       : paymentFilter === "PAID_ONLY"
       ? {
@@ -405,7 +438,7 @@ export default async function PlatformAdminPage({
       OR: [
         { paymentsEnabled: true, paymentGateway: { not: "MANUAL" } },
         { bankAccountNumber: { not: null } },
-        { paymentDetails: { not: null } },
+        { paymentDetails: { contains: "accountNumber" } },
         { paystackSubaccountCode: { not: null } },
       ],
     },
@@ -577,11 +610,14 @@ export default async function PlatformAdminPage({
   const feedbackTabWhere = {
     business: baseRealWhere,
     ...(createdRangeFilter ? { createdAt: createdRangeFilter } : {}),
+    ...(fbStatus !== "ALL" ? { status: fbStatus } : {}),
+    ...(fbCategory !== "ALL" ? { category: fbCategory } : {}),
     ...(searchQuery
       ? {
           OR: [
             { title: { contains: searchQuery, mode: "insensitive" as const } },
             { message: { contains: searchQuery, mode: "insensitive" as const } },
+            { adminNotes: { contains: searchQuery, mode: "insensitive" as const } },
             { business: { name: { contains: searchQuery, mode: "insensitive" as const } } },
           ],
         }
@@ -614,9 +650,15 @@ export default async function PlatformAdminPage({
     workLabel: true,
     paymentGateway: true,
     paymentsEnabled: true,
+    bankName: true,
     bankAccountNumber: true,
+    bankAccountName: true,
     paymentDetails: true,
     paystackSubaccountCode: true,
+    acquisitionSource: true,
+    onboardingStepSent: true,
+    lastOnboardingEmailAt: true,
+    adminNotes: true,
     createdAt: true,
     users: {
       orderBy: { createdAt: "asc" as const },
@@ -741,10 +783,10 @@ export default async function PlatformAdminPage({
 
     paginatedBusinesses = hydratedRows.map((biz) => {
       const invBucket = pageInvMap.get(biz.id);
+      const parsedBank = parseBusinessBankDetails(biz);
       const isPaymentReady = Boolean(
         (biz.paymentsEnabled && biz.paymentGateway !== "MANUAL") ||
-          biz.bankAccountNumber ||
-          biz.paymentDetails ||
+          parsedBank.accountNumber ||
           biz.paystackSubaccountCode
       );
       return {
@@ -760,6 +802,12 @@ export default async function PlatformAdminPage({
         paymentGateway: biz.paymentGateway,
         paymentsEnabled: biz.paymentsEnabled,
         isPaymentReady,
+        acquisitionSource: biz.acquisitionSource,
+        onboardingStepSent: biz.onboardingStepSent,
+        lastOnboardingEmailAt: biz.lastOnboardingEmailAt
+          ? biz.lastOnboardingEmailAt.toISOString()
+          : null,
+        adminNotes: biz.adminNotes,
         createdAt: biz.createdAt.toISOString(),
         users: biz.users.map((u) => ({
           id: u.id,
@@ -921,6 +969,8 @@ export default async function PlatformAdminPage({
         pagePath: true,
         deviceInfo: true,
         status: true,
+        adminNotes: true,
+        resolvedAt: true,
         createdAt: true,
         business: { select: { name: true, slug: true } },
         user: { select: { name: true, email: true } },
@@ -936,6 +986,8 @@ export default async function PlatformAdminPage({
       pagePath: fb.pagePath,
       deviceInfo: fb.deviceInfo,
       status: fb.status,
+      adminNotes: fb.adminNotes,
+      resolvedAt: fb.resolvedAt ? fb.resolvedAt.toISOString() : null,
       createdAt: fb.createdAt.toISOString(),
       businessName: fb.business.name,
       businessSlug: fb.business.slug,
@@ -1053,6 +1105,8 @@ export default async function PlatformAdminPage({
             payment: paymentFilter,
             sort: sortMode,
             opFilter,
+            fbStatus,
+            fbCategory,
           }}
           pagination={{
             page: pagination.page,

@@ -107,7 +107,7 @@ export async function POST(request: NextRequest) {
           country: "NG",
           currency: "NGN",
           paymentGateway: "PAYSTACK",
-          paymentsEnabled: true,
+          paymentsEnabled: false,
           businessCategory: categoryConfig.key,
           workLabel: initialWorkLabel,
           defaultBillingMode: initialBillingMode,

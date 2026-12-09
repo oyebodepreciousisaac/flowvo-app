@@ -76,39 +76,52 @@ export async function POST(
   let paymentLinkUrl = invoice.paymentLinkUrl;
   let paymentReference = invoice.paymentReference;
   let gatewayPaymentId = invoice.gatewayPaymentId;
+  let paymentWarning: string | null = null;
 
   // If online payments are enabled for this business, generate payment link if not already generated
   if (invoice.business.paymentsEnabled && !paymentLinkUrl) {
     const gateway = invoice.business.paymentGateway || "PAYSTACK";
 
     if (gateway === "PAYSTACK") {
-      const paystackKey = getEffectivePaystackSecretKey(decryptField(invoice.business.paystackSecretKey));
+      const customPaystackKey = decryptField(invoice.business.paystackSecretKey);
+      const paystackKey = getEffectivePaystackSecretKey(customPaystackKey);
       if (paystackKey) {
-        try {
-          const ref = paymentReference || `SETTLEVO_${invoice.id}_${Date.now()}`;
-          const subaccountCode = invoice.business.paystackSubaccountCode || undefined;
-          const initRes = await initializePaystackTransaction({
-            secretKey: paystackKey,
-            email: gatewayCustomerEmail,
-            amountInKobo: invoice.total,
-            currency,
-            reference: ref,
-            subaccount: subaccountCode,
-            callbackUrl: `${origin}${publicPath}?paid=true`,
-            metadata: {
-              invoiceId: invoice.id,
-              invoiceNumber: invoice.invoiceNumber,
-              businessId: invoice.businessId,
+        if (!invoice.business.paystackSubaccountCode && !customPaystackKey) {
+          paymentWarning =
+            "Paystack online checkout link was skipped because no payout bank account is linked yet. Link your bank in Settings → Bank & Payments.";
+        } else {
+          try {
+            const ref = paymentReference || `SETTLEVO_${invoice.id}_${Date.now()}`;
+            const subaccountCode = invoice.business.paystackSubaccountCode || undefined;
+            const initRes = await initializePaystackTransaction({
+              secretKey: paystackKey,
+              email: gatewayCustomerEmail,
+              amountInKobo: invoice.total,
+              currency,
+              reference: ref,
               subaccount: subaccountCode,
-            },
-          });
+              callbackUrl: `${origin}${publicPath}?paid=true`,
+              metadata: {
+                invoiceId: invoice.id,
+                invoiceNumber: invoice.invoiceNumber,
+                businessId: invoice.businessId,
+                subaccount: subaccountCode,
+              },
+            });
 
-          if (initRes.status && initRes.data?.authorization_url) {
-            paymentLinkUrl = initRes.data.authorization_url;
-            paymentReference = ref;
+            if (initRes.status && initRes.data?.authorization_url) {
+              paymentLinkUrl = initRes.data.authorization_url;
+              paymentReference = ref;
+            } else {
+              paymentWarning =
+                initRes.message?.toLowerCase().includes("subaccount")
+                  ? "Your linked Paystack bank subaccount needs to be refreshed for live mode. Re-activate Direct Payouts in Settings → Bank & Payments."
+                  : initRes.message || "Could not create Paystack checkout link for this invoice.";
+            }
+          } catch (err) {
+            console.error("Failed to generate Paystack link:", err);
+            paymentWarning = "Could not connect to Paystack to generate an online payment link.";
           }
-        } catch (err) {
-          console.error("Failed to generate Paystack link:", err);
         }
       }
     } else if (gateway === "STRIPE") {
@@ -132,9 +145,12 @@ export async function POST(
           if (sessionRes.url) {
             paymentLinkUrl = sessionRes.url;
             gatewayPaymentId = sessionRes.id || null;
+          } else if (sessionRes.error?.message) {
+            paymentWarning = sessionRes.error.message;
           }
         } catch (err) {
           console.error("Failed to generate Stripe link:", err);
+          paymentWarning = "Could not connect to Stripe to generate an online payment link.";
         }
       }
     }
@@ -264,5 +280,10 @@ export async function POST(
     );
   }
 
-  return NextResponse.json({ ok: true, invoice: updatedInvoice, channel });
+  return NextResponse.json({
+    ok: true,
+    invoice: updatedInvoice,
+    channel,
+    ...(paymentWarning ? { paymentWarning } : {}),
+  });
 }

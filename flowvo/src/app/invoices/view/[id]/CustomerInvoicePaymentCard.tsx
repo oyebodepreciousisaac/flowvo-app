@@ -12,8 +12,6 @@ import {
   ShieldCheck,
   Printer,
   CheckCircle2,
-  AlertCircle,
-  Clock,
 } from "lucide-react";
 import { buildCustomerPaymentProofWhatsAppUrl } from "@/lib/whatsapp";
 
@@ -26,7 +24,6 @@ interface CustomerInvoicePaymentCardProps {
   invoiceNumber: string;
   customerName: string;
   totalFormatted: string;
-  currency: string;
   status: string;
   paidAtFormatted: string | null;
   paymentReference: string | null;
@@ -46,7 +43,6 @@ export function CustomerInvoicePaymentCard({
   invoiceNumber,
   customerName,
   totalFormatted,
-  currency,
   status,
   paidAtFormatted,
   paymentReference,

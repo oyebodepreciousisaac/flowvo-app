@@ -1,5 +1,13 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { getPaystackKeyMode } from "@/lib/paystack";
+
+function getDbLocationType(): "local" | "remote" | "unconfigured" {
+  const url = process.env.DATABASE_URL || "";
+  if (!url) return "unconfigured";
+  if (url.includes("localhost") || url.includes("127.0.0.1")) return "local";
+  return "remote";
+}
 
 export async function GET() {
   try {
@@ -7,6 +15,9 @@ export async function GET() {
     return NextResponse.json({
       status: "ok",
       db: "connected",
+      dbLocation: getDbLocationType(),
+      environment: process.env.VERCEL_ENV || process.env.NODE_ENV || "unknown",
+      paystackMode: getPaystackKeyMode(),
       timestamp: new Date().toISOString(),
     });
   } catch (error: unknown) {

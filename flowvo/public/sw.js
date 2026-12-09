@@ -1,7 +1,7 @@
 // Settlevo Progressive Web App Service Worker
-const CACHE_NAME = 'settlevo-cache-v9';
-const PAGE_CACHE = 'settlevo-pages-v9';
-const DATA_CACHE = 'settlevo-data-v9';
+const CACHE_NAME = 'settlevo-cache-v10';
+const PAGE_CACHE = 'settlevo-pages-v10';
+const DATA_CACHE = 'settlevo-data-v10';
 const ACTIVE_CACHES = new Set([CACHE_NAME, PAGE_CACHE, DATA_CACHE]);
 
 const PRECACHE_ASSETS = [

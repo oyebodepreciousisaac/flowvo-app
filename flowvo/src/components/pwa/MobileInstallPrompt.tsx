@@ -120,7 +120,7 @@ export function MobileInstallPrompt() {
           <div className="bg-[var(--color-surface)] border border-[var(--color-border)] rounded-xl p-3 shadow-xl flex items-center justify-between gap-3 text-[var(--color-text)]">
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="w-9 h-9 rounded-lg bg-[#0D5C4E] flex items-center justify-center shrink-0 shadow-2xs">
-                <img src="/settlevo-icon.svg?v=7" alt="Settlevo Icon" className="w-6 h-6 object-contain" />
+                <img src="/settlevo-icon.svg?v=8" alt="Settlevo Icon" className="w-6 h-6 object-contain" />
               </div>
               <div className="flex flex-col min-w-0">
                 <span className="font-bold text-xs leading-tight truncate">Install Settlevo App</span>

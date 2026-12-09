@@ -69,6 +69,7 @@ export function InvoiceDetailActions({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
   const [copiedPublicLink, setCopiedPublicLink] = useState(false);
+  const [paymentWarning, setPaymentWarning] = useState<string | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -121,6 +122,7 @@ export function InvoiceDetailActions({
   async function handleSendInvoice() {
     setLoading(true);
     setErrorMsg(null);
+    setPaymentWarning(null);
     try {
       const res = await fetch(`/api/invoices/${invoiceId}/send`, {
         method: "POST",
@@ -131,6 +133,10 @@ export function InvoiceDetailActions({
       if (!res.ok) {
         setErrorMsg(data.error || "Failed to send invoice email.");
         return;
+      }
+
+      if (data.paymentWarning) {
+        setPaymentWarning(data.paymentWarning);
       }
 
       if (whatsappUrl) {
@@ -148,23 +154,59 @@ export function InvoiceDetailActions({
     }
   }
 
-  function recordWhatsAppSent() {
+  async function recordWhatsAppSent(waitForResponse = false) {
+    setErrorMsg(null);
+    setPaymentWarning(null);
+
+    if (currentStatus !== "DRAFT") {
+      setShowSendModal(false);
+      setEmailSentInModal(false);
+      return;
+    }
+
+    if (waitForResponse) {
+      setLoading(true);
+      try {
+        const res = await fetch(`/api/invoices/${invoiceId}/send`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ channel: "whatsapp" }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          setErrorMsg(data.error || "Failed to mark invoice as sent.");
+          return;
+        }
+        if (data.paymentWarning) {
+          setPaymentWarning(data.paymentWarning);
+        }
+        setShowSendModal(false);
+        setEmailSentInModal(false);
+        router.refresh();
+      } catch {
+        setErrorMsg("A network error occurred. Please try again.");
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
+
     setShowSendModal(false);
     setEmailSentInModal(false);
-    setErrorMsg(null);
-
-    if (currentStatus === "DRAFT") {
-      fetch(`/api/invoices/${invoiceId}/send`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ channel: "whatsapp" }),
-        keepalive: true,
+    fetch(`/api/invoices/${invoiceId}/send`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ channel: "whatsapp" }),
+      keepalive: true,
+    })
+      .then(async (res) => {
+        const data = await res.json().catch(() => ({}));
+        if (data?.paymentWarning) {
+          setPaymentWarning(data.paymentWarning);
+        }
+        if (res.ok) router.refresh();
       })
-        .then((res) => {
-          if (res.ok) router.refresh();
-        })
-        .catch(() => {});
-    }
+      .catch(() => {});
   }
 
   async function handleMarkPaid() {
@@ -243,6 +285,13 @@ export function InvoiceDetailActions({
         </div>
       )}
 
+      {paymentWarning && (
+        <div className="flex items-start gap-2.5 p-3 text-xs bg-amber-50 dark:bg-amber-950/30 text-amber-900 dark:text-amber-200 rounded-[var(--radius-md)] border border-amber-200 dark:border-amber-800">
+          <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5 text-amber-600" />
+          <span>{paymentWarning}</span>
+        </div>
+      )}
+
       {emailDeliveryStatus === "BOUNCED" && (
         <div className="flex items-start gap-2.5 p-3 text-xs bg-[var(--color-status-overdue)] text-[var(--color-error)] rounded-[var(--radius-md)] border border-[#f8b4b4]">
           <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
@@ -301,7 +350,7 @@ export function InvoiceDetailActions({
             href={whatsappUrl}
             target="_blank"
             rel="noopener noreferrer"
-            onClick={recordWhatsAppSent}
+            onClick={() => void recordWhatsAppSent(false)}
             className="inline-flex items-center justify-center gap-1.5 px-3.5 h-10 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-[var(--radius-md)] transition-colors shadow-sm"
           >
             <MessageCircle className="w-3.5 h-3.5" />
@@ -523,7 +572,7 @@ export function InvoiceDetailActions({
                       href={whatsappUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      onClick={recordWhatsAppSent}
+                      onClick={() => void recordWhatsAppSent(false)}
                       className="inline-flex items-center gap-1.5 px-4 h-10 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-[var(--radius-md)] shadow-sm"
                     >
                       <MessageCircle className="w-3.5 h-3.5" />
@@ -544,10 +593,10 @@ export function InvoiceDetailActions({
                     <button
                       type="button"
                       disabled={loading}
-                      onClick={recordWhatsAppSent}
+                      onClick={() => void recordWhatsAppSent(true)}
                       className="inline-flex items-center gap-1.5 px-4 h-10 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-[var(--radius-md)] shadow-sm disabled:opacity-50 cursor-pointer"
                     >
-                      <span>Mark as Sent</span>
+                      <span>{loading ? "Saving..." : "Mark as Sent"}</span>
                     </button>
                   ) : null}
                 </div>

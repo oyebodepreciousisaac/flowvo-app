@@ -17,7 +17,6 @@ import {
   Printer,
   Upload,
   FileCheck,
-  Clock,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { broadcastLiveEvent } from "@/lib/live-channel";
@@ -70,9 +69,7 @@ export function QuoteAcceptanceCard({
   depositPercent,
   businessName,
   totalFormatted,
-  currency,
   acceptedAt,
-  declinedAt,
   initialPaymentInfo,
 }: QuoteAcceptanceCardProps) {
   const router = useRouter();
@@ -247,7 +244,7 @@ export function QuoteAcceptanceCard({
         businessName,
         customerName: "Valued Customer",
         invoiceNumber,
-        invoiceTotalFormatted: totalFormatted,
+        invoiceTotalFormatted: amountDueDisplay,
       })
     : null;
 
@@ -421,7 +418,7 @@ export function QuoteAcceptanceCard({
                     className="w-full inline-flex items-center justify-center gap-2.5 px-6 py-4 bg-[var(--color-primary)] hover:bg-[var(--color-primary-hover)] active:bg-[var(--color-primary-active)] text-white text-base font-bold rounded-[var(--radius-md)] transition-colors shadow-md text-center cursor-pointer"
                   >
                     <CreditCard className="w-5 h-5 flex-shrink-0" />
-                    <span>Pay {totalFormatted} Online (Paystack)</span>
+                    <span>Pay {amountDueDisplay} Online (Paystack)</span>
                     <ExternalLink className="w-4 h-4 opacity-75" />
                   </a>
 
@@ -440,7 +437,7 @@ export function QuoteAcceptanceCard({
                 <div className="space-y-5">
                   <div className="text-xs text-[var(--color-text-secondary)]">
                     Pay without using the online payment gateway by making a direct transfer of{" "}
-                    <strong>{totalFormatted}</strong> to the verified business account below:
+                    <strong>{amountDueDisplay}</strong> to the verified business account below:
                   </div>
 
                   {paymentInfo?.bankAccountNumber ? (

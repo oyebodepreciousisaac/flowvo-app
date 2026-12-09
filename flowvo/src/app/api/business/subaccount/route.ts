@@ -1,8 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { createPaystackSubaccount, resolvePaystackAccountNumber } from "@/lib/paystack";
-import { encryptField, getClientIp, isSameOrigin, rateLimit } from "@/lib/security";
+import {
+  createPaystackSubaccount,
+  resolvePaystackAccountNumber,
+  updatePaystackSubaccount,
+} from "@/lib/paystack";
+import { parseBusinessBankDetails } from "@/lib/bank-details";
+import { decryptField, encryptField, getClientIp, isSameOrigin, rateLimit } from "@/lib/security";
 
 const SUBACCOUNT_LIMIT = 10;
 const SUBACCOUNT_WINDOW_MS = 60 * 60 * 1000;
@@ -55,10 +60,13 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Business not found" }, { status: 404 });
   }
 
+  const customSecretKey = decryptField(business.paystackSecretKey);
+
   // 1. Resolve and verify account name with Paystack
   const resolveRes = await resolvePaystackAccountNumber({
     accountNumber: accountNumber.trim(),
     bankCode: bankCode.trim(),
+    secretKey: customSecretKey,
   });
 
   if (!resolveRes.status || !resolveRes.accountName) {
@@ -70,23 +78,40 @@ export async function POST(request: NextRequest) {
 
   const verifiedAccountName = resolveRes.accountName;
 
-  // 2. Create Paystack Subaccount under Settlevo Master Account
+  // 2. Update existing Paystack Subaccount or create a fresh one under active key
   let subaccountCode: string | null = null;
   try {
-    const subRes = await createPaystackSubaccount({
-      businessName: business.name,
-      settlementBank: bankCode.trim(),
-      accountNumber: accountNumber.trim(),
-      percentageCharge: 0, // Direct 100% settlement to tradesperson
-    });
+    if (business.paystackSubaccountCode) {
+      const updateRes = await updatePaystackSubaccount({
+        subaccountCode: business.paystackSubaccountCode,
+        businessName: business.name,
+        settlementBank: bankCode.trim(),
+        accountNumber: accountNumber.trim(),
+        percentageCharge: 0,
+        secretKey: customSecretKey,
+      });
+      if (updateRes.status && updateRes.data?.subaccount_code) {
+        subaccountCode = updateRes.data.subaccount_code;
+      }
+    }
 
-    if (subRes.status && subRes.data?.subaccount_code) {
-      subaccountCode = subRes.data.subaccount_code;
-    } else {
-      return NextResponse.json(
-        { error: subRes.message || "Failed to create Paystack subaccount." },
-        { status: 422 }
-      );
+    if (!subaccountCode) {
+      const subRes = await createPaystackSubaccount({
+        businessName: business.name,
+        settlementBank: bankCode.trim(),
+        accountNumber: accountNumber.trim(),
+        percentageCharge: 0, // Direct 100% settlement to business bank
+        secretKey: customSecretKey,
+      });
+
+      if (subRes.status && subRes.data?.subaccount_code) {
+        subaccountCode = subRes.data.subaccount_code;
+      } else {
+        return NextResponse.json(
+          { error: subRes.message || "Failed to create Paystack subaccount." },
+          { status: 422 }
+        );
+      }
     }
   } catch (err: unknown) {
     console.error("[subaccount] Paystack connection failed:", err instanceof Error ? err.message : String(err));
@@ -96,11 +121,15 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  // 3. Structured bank details formatted for invoice print / email
-  const formattedPaymentDetails = `Bank: ${bankName.trim()}
-Account Name: ${verifiedAccountName}
-Account Number (NUBAN): ${accountNumber.trim()}
-Payment Methods: Direct Bank Transfer, Card, or USSD`;
+  // 3. Preserve existing customer transfer notes inside clean structured bank JSON
+  const existingBank = parseBusinessBankDetails(business);
+  const formattedPaymentDetails = JSON.stringify({
+    bankName: bankName.trim(),
+    accountName: verifiedAccountName,
+    accountNumber: accountNumber.trim(),
+    bankCode: bankCode.trim(),
+    notes: existingBank.notes || "",
+  });
 
   // 4. Update Business Record
   const updatedBusiness = await prisma.business.update({

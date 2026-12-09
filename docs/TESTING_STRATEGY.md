@@ -1,8 +1,8 @@
 # Settlevo — Automated Testing Suite & QA Test Matrix
 
 > **Testing Framework:** Vitest v2.1.9  
-> **Latest Full Verification Run (`cd flowvo && npm test`):** **17 Test Files Passing | 125 of 125 Automated Tests Passing**  
-> **Execution Duration:** ~189.15s (sequential files against live Neon PostgreSQL for integration slices)
+> **Latest Full Verification Run (`cd flowvo && npm test`):** **21 Test Files Passing | 161 of 161 Automated Tests Passing**  
+> **Execution Duration:** ~184.30s (sequential files against live PostgreSQL for integration slices)
 
 ---
 
@@ -24,7 +24,7 @@
 | `slice-d-security.test.ts` | Cryptography & Passwords | 9 | **PASS** | AES-256-GCM encryption/decryption, token entropy, password rules |
 | `phase2-workflows.test.ts` | Generalization & Workflows | 11 | **PASS** | Quote pricing & split math, category presets, manual leads, draft edits, `ON_ACCEPT`/`ON_COMPLETE`/`SPLIT` (80/20), direct invoice |
 | `slice3.test.ts` | Quotation State Machine | 8 | **PASS** | Quote creation, accept/decline transitions, follow-up cron query |
-| `pwa.test.ts` | Progressive Web App & Offline Queue | 7 | **PASS** | Manifest validity, icon assets, service worker (`v6`), branded `offline.html`, WebAPK public paths, offline action queue & sync |
+| `pwa.test.ts` | Progressive Web App & Offline Queue | 12 | **PASS** | Manifest validity, icon assets, service worker (`v10`), branded `offline.html`, WebAPK public paths, offline action queue & sync |
 | `slice7.test.ts` | Operational Hardening | 6 | **PASS** | `/api/health`, password change flow, dashboard action priority ordering |
 | `slice1.test.ts` | Auth & Onboarding | 5 | **PASS** | Slug generation, password hashing, email simulation in test env |
 | `slice6.test.ts` | Reputation & Reviews | 5 | **PASS** | Google review triggers, unsubscribe guards, review reminder cron |
@@ -33,9 +33,12 @@
 | `slice5.test.ts` | Invoice Lifecycle & Crons | 4 | **PASS** | Overdue invoice cron runner, Resend bounce webhook |
 | `notifications.test.ts` | Notifications & Web Push | 3 | **PASS** | Plain-English formatting, persistent delete, tenant isolation, push JSON validation |
 | `reports.test.ts` | Business Reports | 5 | **PASS** | Weekly, monthly, quarterly, yearly & custom date reports, repeat buyers, top customers & services |
-| `platform-admin.test.ts` | Platform Owner Auth & Allowlist | 9 | **PASS** | Fail-closed email allowlist, base64/raw bcrypt verification, HMAC session tokens, `/admin` routes |
+| `platform-admin.test.ts` | Platform Owner Auth & Allowlist | 12 | **PASS** | Fail-closed email allowlist, base64/raw bcrypt verification, HMAC session tokens, `/admin` routes |
+| `growth-feedback.test.ts` | Feedback, Shake-to-Report & Admin Triage | 9 | **PASS** | Feedback auth/CSRF/isolation, shake reports, admin notes & `resolvedAt`, onboarding cron auth |
+| `invoice-print-and-format.test.ts` | Printable Invoice, Words & QR | 7 | **PASS** | `STL-` refs, doc type labels, URL/logo XSS guards, `formatAmountInWords`, offline QR SVG |
+| `launch-readiness.test.ts` | Paystack & Launch Safety | 5 | **PASS** | Live/test Paystack key mode, bank JSON vs notes parsing, Nigerian banks fallback, payment warnings |
 | `live-status.test.ts` | Live Sync API | 1 | **PASS** | Workspace badge counts & fingerprint computation |
-| **TOTAL** | **17 Test Files** | **125** | **PASS** | **125 / 125 Passed (0 skipped, 0 failed)** |
+| **TOTAL** | **21 Test Files** | **161** | **PASS** | **161 / 161 Passed (0 skipped, 0 failed)** |
 
 ---
 

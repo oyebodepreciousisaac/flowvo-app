@@ -74,7 +74,7 @@ describe("Progressive Web App (PWA) Architecture & Assets", () => {
     expect(swContent).toContain("addEventListener('fetch'");
 
     // Verify offline fallback & cache protection
-    expect(swContent).toContain("settlevo-cache-v9");
+    expect(swContent).toContain("settlevo-cache-v10");
     expect(swContent).toContain("splash-portrait.png");
     expect(swContent).toContain("/offline.html");
     expect(swContent).toContain("'/login'");

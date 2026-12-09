@@ -116,8 +116,9 @@ export async function POST(
 
   const { senderName, bankName, reference, note, receiptDataUrl } = parsed.data;
 
-  const currency = (quote.currency || quote.business.currency || "NGN").toUpperCase();
-  const totalFormatted = formatAmount(quote.total, currency);
+  const currency = (invoice?.currency || quote.currency || quote.business.currency || "NGN").toUpperCase();
+  const receiptAmount = invoice?.total ?? quote.total;
+  const totalFormatted = formatAmount(receiptAmount, currency);
 
   const receiptDetailObj = {
     senderName: (senderName || quote.lead.customerName || "Customer").trim(),
@@ -125,7 +126,7 @@ export async function POST(
     reference: (reference || invoice?.invoiceNumber || quote.quoteToken.slice(0, 8)).trim(),
     note: (note || "").trim(),
     receiptDataUrl: receiptDataUrl || null,
-    amount: quote.total,
+    amount: receiptAmount,
     currency,
     submittedAt: new Date().toISOString(),
   };

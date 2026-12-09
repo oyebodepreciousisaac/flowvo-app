@@ -11,7 +11,26 @@ export default function GlobalError({
   reset: () => void;
 }) {
   useEffect(() => {
-    // Log the error to console or telemetry
+    const msg = error?.message || "";
+    const isDeploymentSkew =
+      msg.includes("ChunkLoadError") ||
+      msg.includes("Loading chunk") ||
+      msg.includes("Failed to fetch dynamically imported module") ||
+      msg.includes("Failed to find Server Action");
+
+    if (isDeploymentSkew && typeof window !== "undefined") {
+      try {
+        const key = "settlevo-chunk-reload";
+        if (!window.sessionStorage.getItem(key)) {
+          window.sessionStorage.setItem(key, "1");
+          window.location.reload();
+          return;
+        }
+      } catch {
+        // ignore storage restrictions
+      }
+    }
+
     console.error("Application error:", error);
   }, [error]);
 

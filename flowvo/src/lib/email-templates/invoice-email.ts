@@ -1,4 +1,4 @@
-import { formatPence, LineItem } from "./quote-email";
+import { LineItem } from "./quote-email";
 import { escapeHtml, escapeSafeHref } from "@/lib/security";
 import { formatAmount, getCurrencySymbol } from "@/lib/currency";
 
@@ -42,32 +42,13 @@ export function invoiceEmailHtml({
   const firstName = escapeHtml(customerName.split(" ")[0] || "there");
   const safePaymentDetails = paymentDetails ? escapeHtml(paymentDetails) : null;
   const currencySymbol = getCurrencySymbol(currency);
+  const formattedTotal = formatAmount(totalPence, currency);
   const actionUrl = viewInvoiceUrl || paymentLinkUrl;
   const dueDateStr = new Date(dueDate).toLocaleDateString("en-GB", {
     day: "numeric",
     month: "long",
     year: "numeric",
   });
-
-  const rows = lineItems
-    .map(
-      (item) => `
-    <tr>
-      <td style="padding: 10px 12px; border-bottom: 1px solid #e5e7eb; color: #1f2937; font-size: 14px;">
-        ${escapeHtml(item.description)}
-      </td>
-      <td style="padding: 10px 12px; border-bottom: 1px solid #e5e7eb; color: #4b5563; font-size: 14px; text-align: center;">
-        ${item.quantity}
-      </td>
-      <td style="padding: 10px 12px; border-bottom: 1px solid #e5e7eb; color: #4b5563; font-size: 14px; text-align: right;">
-        ${formatAmount(item.unitPricePence, currency)}
-      </td>
-      <td style="padding: 10px 12px; border-bottom: 1px solid #e5e7eb; color: #111827; font-size: 14px; font-weight: 600; text-align: right;">
-        ${formatAmount(item.lineTotalPence, currency)}
-      </td>
-    </tr>`
-    )
-    .join("");
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -122,15 +103,30 @@ export function invoiceEmailHtml({
   </style>
 </head>
 <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; line-height: 1.6; color: #1a1d1a; background-color: #f7f8f7; margin: 0; padding: 24px;">
-  <div class="email-wrapper" style="max-width: 580px; margin: 0 auto; background: #ffffff; border: 1px solid #d8dcdb; border-radius: 8px; padding: 32px; box-sizing: border-box;">
-    <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 24px; flex-wrap: wrap; gap: 8px;">
-      <h2 style="margin: 0; font-size: 22px; font-weight: 700; color: #1a1d1a;">
-        Invoice ${safeInvoiceNumber}
-      </h2>
-      <span style="font-size: 14px; font-weight: 600; color: #1e7a6a;">
-        ${safeBusinessName}
-      </span>
-    </div>
+  <div class="email-wrapper" style="max-width: 580px; margin: 0 auto; background: #ffffff; border: 1px solid #d8dcdb; border-top: 4px solid #1e7a6a; border-radius: 8px; padding: 32px; box-sizing: border-box;">
+    <table style="width: 100%; border-collapse: collapse; margin-bottom: 20px;">
+      <tr>
+        <td style="vertical-align: top;">
+          <div style="font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: #1e7a6a; margin-bottom: 4px;">
+            ${safeBusinessName}
+          </div>
+          <h2 style="margin: 0; font-size: 22px; font-weight: 700; color: #1a1d1a;">
+            Invoice ${safeInvoiceNumber}
+          </h2>
+        </td>
+        <td style="vertical-align: top; text-align: right;">
+          <div style="font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: #7a8580; font-weight: 600;">
+            Amount Due
+          </div>
+          <div style="font-size: 20px; font-weight: 800; color: #1e7a6a; font-family: monospace;">
+            ${formattedTotal}
+          </div>
+          <div style="font-size: 12px; color: #4a5150;">
+            Due ${dueDateStr}
+          </div>
+        </td>
+      </tr>
+    </table>
 
     <p style="margin: 0 0 16px; font-size: 15px; color: #4a5150;">
       Hi ${firstName},
@@ -223,7 +219,7 @@ export function invoiceEmailHtml({
       actionUrl
         ? `<div style="text-align: center; margin: 32px 0 28px;">
         <a href="${escapeSafeHref(actionUrl)}" class="cta-btn" style="display: inline-block; background-color: #1e7a6a; color: #ffffff; text-decoration: none; padding: 14px 32px; font-size: 15px; font-weight: 700; border-radius: 6px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); box-sizing: border-box;">
-          ${viewInvoiceUrl ? `View Invoice &amp; Pay Online (${currencySymbol})` : `Pay Online Now (${currencySymbol}) — Card / Transfer / USSD`}
+          ${viewInvoiceUrl ? `View &amp; Pay Invoice — ${formattedTotal}` : `Pay Online Now (${currencySymbol}) — Card / Transfer / USSD`}
         </a>
       </div>`
         : ""

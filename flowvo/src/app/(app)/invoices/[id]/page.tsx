@@ -6,7 +6,11 @@ import { prisma } from "@/lib/prisma";
 import { StatusChip } from "@/components/ui/StatusChip";
 import { ActivityTimeline } from "@/components/ActivityTimeline";
 import { formatAmount, convertCurrency } from "@/lib/currency";
-import { formatDisplayPaymentReference } from "@/lib/invoice";
+import {
+  formatDisplayPaymentReference,
+  getEffectiveInvoiceStatus,
+  hasUsableEmail,
+} from "@/lib/invoice";
 import { LineItem } from "@/lib/email-templates/quote-email";
 import { parseBusinessBankDetails } from "@/lib/bank-details";
 import { InvoiceDetailActions } from "./InvoiceDetailActions";
@@ -85,6 +89,13 @@ export default async function InvoiceDetailPage({ params }: PageProps) {
 
   const displayPaymentRef = formatDisplayPaymentReference(invoice.paymentReference);
   const bankDetails = parseBusinessBankDetails(invoice.business);
+  const effectiveStatus = getEffectiveInvoiceStatus(invoice);
+  const hasEmail = hasUsableEmail(invoice.customerEmail);
+  const needsPaystackSubaccountLink =
+    effectiveStatus !== "PAID" &&
+    !invoice.business.paystackSubaccountCode &&
+    !invoice.business.paystackSecretKey &&
+    (!invoice.business.paymentsEnabled || invoice.business.paymentGateway === "PAYSTACK");
 
   return (
     <div className="space-y-6">
@@ -112,7 +123,7 @@ export default async function InvoiceDetailPage({ params }: PageProps) {
       {/* Main Header Card */}
       <div
         className={`bg-[var(--color-surface)] border rounded-[var(--radius-lg)] p-6 shadow-[var(--shadow-card)] space-y-4 ${
-          invoice.status === "OVERDUE"
+          effectiveStatus === "OVERDUE"
             ? "border-l-4 border-l-[var(--color-error)] border-[var(--color-border)]"
             : "border-[var(--color-border)]"
         }`}
@@ -136,8 +147,8 @@ export default async function InvoiceDetailPage({ params }: PageProps) {
               <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--color-text)]">
                 {invoice.customerName}
               </h1>
-              <StatusChip status={invoice.status} />
-              {invoice.status === "SENT" && (
+              <StatusChip status={effectiveStatus} />
+              {effectiveStatus === "SENT" && (
                 <span
                   className={`text-[10px] sm:text-[11px] font-semibold px-2 py-0.5 rounded-full border ${
                     invoice.emailDeliveryStatus === "BOUNCED"
@@ -152,7 +163,11 @@ export default async function InvoiceDetailPage({ params }: PageProps) {
             <div className="mt-2 flex flex-wrap items-center gap-2.5 sm:gap-4 text-[11px] sm:text-xs text-[var(--color-text-secondary)]">
               <div className="flex items-center gap-1.5 min-w-0">
                 <Mail className="w-3.5 h-3.5 text-[var(--color-text-muted)] shrink-0" />
-                <span className="truncate max-w-[200px] sm:max-w-none">{invoice.customerEmail}</span>
+                {hasEmail ? (
+                  <span className="truncate max-w-[200px] sm:max-w-none">{invoice.customerEmail}</span>
+                ) : (
+                  <span className="italic text-[var(--color-text-muted)]">No email (WhatsApp / link)</span>
+                )}
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
                 <Calendar className="w-3.5 h-3.5 text-[var(--color-text-muted)] shrink-0" />
@@ -185,7 +200,7 @@ export default async function InvoiceDetailPage({ params }: PageProps) {
 
           <div className="text-left sm:text-right pt-2 sm:pt-0 border-t sm:border-t-0 border-[var(--color-border)]">
             <span className="block text-xs uppercase font-semibold text-[var(--color-text-muted)]">
-              Total Due ({currency})
+              {effectiveStatus === "PAID" ? "Total Paid" : "Total Due"} ({currency})
             </span>
             <span className="font-mono text-xl sm:text-2xl font-bold text-[var(--color-primary)]">
               {totalFormatted}
@@ -214,7 +229,7 @@ export default async function InvoiceDetailPage({ params }: PageProps) {
             customerPhone={invoice.lead?.phone || invoice.job?.customerPhone || null}
             businessName={invoice.business.name}
             totalFormatted={totalFormatted}
-            currentStatus={invoice.status}
+            currentStatus={effectiveStatus}
             emailDeliveryStatus={invoice.emailDeliveryStatus}
             dueDateFormatted={dueDateFormatted}
             paymentLinkUrl={invoice.paymentLinkUrl}
@@ -300,7 +315,7 @@ export default async function InvoiceDetailPage({ params }: PageProps) {
                   )}
                   <tr className="text-sm font-bold">
                     <td colSpan={3} className="py-2 pr-4 text-right text-[var(--color-text)]">
-                      Total Due
+                      {effectiveStatus === "PAID" ? "Total Paid" : "Total Due"}
                     </td>
                     <td className="py-2 pl-4 text-right font-mono text-base text-[var(--color-primary)]">
                       {totalFormatted}
@@ -355,10 +370,24 @@ export default async function InvoiceDetailPage({ params }: PageProps) {
             ) : (
               <div className="p-4 bg-[var(--color-status-action)] text-[#8C5A00] rounded-[var(--radius-md)] border border-[#edd7a6] text-xs">
                 <span>No bank payment details configured. </span>
-                <Link href="/settings" className="font-semibold underline hover:text-[var(--color-text)]">
+                <Link href="/settings/payments" className="font-semibold underline hover:text-[var(--color-text)]">
                   Add payment details in Settings
                 </Link>{" "}
                 so customers receive transfer details on invoices.
+              </div>
+            )}
+
+            {needsPaystackSubaccountLink && (
+              <div className="p-3.5 rounded-[var(--radius-md)] bg-[var(--color-surface-muted)] border border-[var(--color-border)] text-xs text-[var(--color-text-secondary)] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <span>
+                  Want customers to pay by <strong>Card, Bank App, or USSD</strong> directly into your bank?
+                </span>
+                <Link
+                  href="/settings/payments"
+                  className="font-semibold text-[var(--color-primary)] hover:underline shrink-0"
+                >
+                  Activate Direct Payouts →
+                </Link>
               </div>
             )}
           </div>

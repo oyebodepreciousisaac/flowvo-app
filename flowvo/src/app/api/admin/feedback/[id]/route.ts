@@ -5,9 +5,14 @@ import { getCurrentSession } from "@/lib/auth";
 import { getPlatformAdminSession, isPlatformAdminEmail } from "@/lib/platform-admin";
 import { isSameOrigin } from "@/lib/security";
 
-const updateStatusSchema = z.object({
-  status: z.enum(["OPEN", "REVIEWED", "RESOLVED"]),
-});
+const updateFeedbackSchema = z
+  .object({
+    status: z.enum(["OPEN", "REVIEWED", "RESOLVED"]).optional(),
+    adminNotes: z.string().trim().max(1000, "Admin notes must be 1000 characters or fewer").nullable().optional(),
+  })
+  .refine((val) => val.status !== undefined || val.adminNotes !== undefined, {
+    message: "Provide at least status or adminNotes to update.",
+  });
 
 export async function PATCH(
   request: NextRequest,
@@ -37,28 +42,48 @@ export async function PATCH(
 
   try {
     const body = await request.json();
-    const parsed = updateStatusSchema.safeParse(body);
+    const parsed = updateFeedbackSchema.safeParse(body);
     if (!parsed.success) {
-      return NextResponse.json({ error: "Invalid status" }, { status: 400 });
+      return NextResponse.json({ error: "Invalid feedback update payload" }, { status: 400 });
     }
 
     const existing = await prisma.feedback.findUnique({
       where: { id },
-      select: { id: true },
+      select: { id: true, status: true, resolvedAt: true },
     });
     if (!existing) {
       return NextResponse.json({ error: "Feedback not found" }, { status: 404 });
     }
 
+    const nextStatus = parsed.data.status;
+    let nextResolvedAt: Date | null | undefined = undefined;
+    if (nextStatus === "RESOLVED") {
+      nextResolvedAt = existing.resolvedAt ?? new Date();
+    } else if (nextStatus === "OPEN" || nextStatus === "REVIEWED") {
+      nextResolvedAt = null;
+    }
+
     const updated = await prisma.feedback.update({
       where: { id },
-      data: { status: parsed.data.status },
-      select: { id: true, status: true, updatedAt: true },
+      data: {
+        ...(nextStatus !== undefined ? { status: nextStatus } : {}),
+        ...(parsed.data.adminNotes !== undefined
+          ? { adminNotes: parsed.data.adminNotes || null }
+          : {}),
+        ...(nextResolvedAt !== undefined ? { resolvedAt: nextResolvedAt } : {}),
+      },
+      select: {
+        id: true,
+        status: true,
+        adminNotes: true,
+        resolvedAt: true,
+        updatedAt: true,
+      },
     });
 
     return NextResponse.json({ ok: true, feedback: updated });
   } catch (err) {
     console.error("[admin feedback PATCH]", err);
-    return NextResponse.json({ error: "Failed to update feedback status" }, { status: 500 });
+    return NextResponse.json({ error: "Failed to update feedback" }, { status: 500 });
   }
 }

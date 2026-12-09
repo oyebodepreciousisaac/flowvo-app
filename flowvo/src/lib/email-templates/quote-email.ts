@@ -43,26 +43,6 @@ export function quoteEmailHtml({
   const safeBusinessName = escapeHtml(businessName);
   const firstName = escapeHtml(customerName.split(" ")[0] || "there");
 
-  const rows = lineItems
-    .map(
-      (item) => `
-    <tr>
-      <td style="padding: 10px 12px; border-bottom: 1px solid #e5e7eb; color: #1f2937; font-size: 14px;">
-        ${escapeHtml(item.description)}
-      </td>
-      <td style="padding: 10px 12px; border-bottom: 1px solid #e5e7eb; color: #4b5563; font-size: 14px; text-align: center;">
-        ${item.quantity}
-      </td>
-      <td style="padding: 10px 12px; border-bottom: 1px solid #e5e7eb; color: #4b5563; font-size: 14px; text-align: right;">
-        ${formatPence(item.unitPricePence, currency)}
-      </td>
-      <td style="padding: 10px 12px; border-bottom: 1px solid #e5e7eb; color: #111827; font-size: 14px; font-weight: 600; text-align: right;">
-        ${formatPence(item.lineTotalPence, currency)}
-      </td>
-    </tr>`
-    )
-    .join("");
-
   return `<!DOCTYPE html>
 <html lang="en">
 <head>

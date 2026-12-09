@@ -144,13 +144,20 @@ export default async function JobDetailPage({ params }: PageProps) {
               </div>
               <div>
                 <span className="block text-[var(--color-text-muted)] mb-0.5">Email</span>
-                <a
-                  href={`mailto:${job.customerEmail}`}
-                  className="inline-flex items-center gap-1 font-medium text-[var(--color-text)] hover:text-[var(--color-primary)] transition-colors truncate max-w-full"
-                >
-                  <Mail className="w-3.5 h-3.5 text-[var(--color-text-muted)]" />
-                  <span className="truncate">{job.customerEmail}</span>
-                </a>
+                {job.customerEmail && job.customerEmail.includes("@") ? (
+                  <a
+                    href={`mailto:${job.customerEmail}`}
+                    className="inline-flex items-center gap-1 font-medium text-[var(--color-text)] hover:text-[var(--color-primary)] transition-colors truncate max-w-full"
+                  >
+                    <Mail className="w-3.5 h-3.5 text-[var(--color-text-muted)] shrink-0" />
+                    <span className="truncate">{job.customerEmail}</span>
+                  </a>
+                ) : (
+                  <span className="inline-flex items-center gap-1 text-[var(--color-text-muted)] italic">
+                    <Mail className="w-3.5 h-3.5 shrink-0" />
+                    <span>No email (WhatsApp / Phone only)</span>
+                  </span>
+                )}
               </div>
             </div>
           </div>

@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { getCurrentSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { formatAmount, calculateMultiCurrencyTotals } from "@/lib/currency";
+import { getEffectiveInvoiceStatus } from "@/lib/invoice";
 import { InvoicesView, type InvoiceItemData } from "./InvoicesView";
 import { AlertTriangle, CheckCircle2, Plus } from "lucide-react";
 
@@ -32,21 +33,26 @@ export default async function InvoicesPage() {
     take: 500,
   });
 
+  const normalizedInvoices = allInvoices.map((inv) => ({
+    ...inv,
+    effectiveStatus: getEffectiveInvoiceStatus(inv),
+  }));
+
   // Urgency ordering: OVERDUE first, then SENT by dueDate, then DRAFT, then PAID
-  const overdueInvoices = allInvoices
-    .filter((inv) => inv.status === "OVERDUE")
+  const overdueInvoices = normalizedInvoices
+    .filter((inv) => inv.effectiveStatus === "OVERDUE")
     .sort((a, b) => new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime());
 
-  const sentInvoices = allInvoices
-    .filter((inv) => inv.status === "SENT")
+  const sentInvoices = normalizedInvoices
+    .filter((inv) => inv.effectiveStatus === "SENT")
     .sort((a, b) => new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime());
 
-  const draftInvoices = allInvoices
-    .filter((inv) => inv.status === "DRAFT")
+  const draftInvoices = normalizedInvoices
+    .filter((inv) => inv.effectiveStatus === "DRAFT")
     .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 
-  const paidInvoices = allInvoices
-    .filter((inv) => inv.status === "PAID")
+  const paidInvoices = normalizedInvoices
+    .filter((inv) => inv.effectiveStatus === "PAID")
     .sort((a, b) => {
       const aTime = a.paidAt ? new Date(a.paidAt).getTime() : 0;
       const bTime = b.paidAt ? new Date(b.paidAt).getTime() : 0;
@@ -74,7 +80,7 @@ export default async function InvoicesPage() {
     customerEmail: inv.customerEmail,
     total: inv.total,
     currency: inv.currency || businessCurrency,
-    status: inv.status,
+    status: inv.effectiveStatus,
     dueDate: inv.dueDate.toISOString(),
     sentAt: inv.sentAt ? inv.sentAt.toISOString() : null,
     paidAt: inv.paidAt ? inv.paidAt.toISOString() : null,
@@ -125,7 +131,7 @@ export default async function InvoicesPage() {
           </div>
           <div className="mt-2 space-y-1">
             <span className="text-[11px] text-[var(--color-text-muted)] block">
-              {sentInvoices.length + draftInvoices.length} active invoices
+              {outstandingInvoices.length} unpaid {outstandingInvoices.length === 1 ? "invoice" : "invoices"}
             </span>
             {outstandingMetrics.hasMultipleCurrencies && (
               <div className="text-[10px] text-[var(--color-text-secondary)] font-mono flex items-center gap-1 flex-wrap pt-1 border-t border-[var(--color-border)]">

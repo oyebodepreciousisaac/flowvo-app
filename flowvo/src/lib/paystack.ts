@@ -104,6 +104,17 @@ export function getEffectivePaystackSecretKey(customKey?: string | null): string
 }
 
 /**
+ * Inspects the active Paystack key mode without exposing secret material.
+ */
+export function getPaystackKeyMode(customKey?: string | null): "live" | "test" | "unknown" | "unconfigured" {
+  const key = getEffectivePaystackSecretKey(customKey);
+  if (!key) return "unconfigured";
+  if (key.startsWith("sk_live_")) return "live";
+  if (key.startsWith("sk_test_")) return "test";
+  return "unknown";
+}
+
+/**
  * Initialize a Paystack transaction and generate a payment link.
  * Supports split payments via subaccount (direct settlement to tradesperson's bank account).
  */
@@ -256,17 +267,106 @@ export async function createPaystackSubaccount({
 }
 
 /**
- * List all commercial and microfinance banks supported in Nigeria.
+ * Fetch an existing Paystack Subaccount by code (useful to verify test vs live mode parity).
+ */
+export async function fetchPaystackSubaccount(
+  subaccountCode: string,
+  secretKey?: string | null
+): Promise<PaystackSubaccountResponse> {
+  const key = getEffectivePaystackSecretKey(secretKey);
+  if (!key) {
+    throw new Error("Paystack Secret Key is not configured on the server.");
+  }
+
+  const res = await fetch(
+    `https://api.paystack.co/subaccount/${encodeURIComponent(subaccountCode.trim())}`,
+    {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${key.trim()}`,
+      },
+      signal: AbortSignal.timeout(10_000),
+    }
+  );
+
+  return res.json();
+}
+
+/**
+ * Update an existing Paystack Subaccount when a business updates their bank details.
+ */
+export async function updatePaystackSubaccount({
+  subaccountCode,
+  businessName,
+  settlementBank,
+  accountNumber,
+  percentageCharge = 0,
+  secretKey,
+}: {
+  subaccountCode: string;
+  businessName: string;
+  settlementBank: string;
+  accountNumber: string;
+  percentageCharge?: number;
+  secretKey?: string | null;
+}): Promise<PaystackSubaccountResponse> {
+  const key = getEffectivePaystackSecretKey(secretKey);
+  if (!key) {
+    throw new Error("Paystack Secret Key is not configured on the server.");
+  }
+
+  const res = await fetch(
+    `https://api.paystack.co/subaccount/${encodeURIComponent(subaccountCode.trim())}`,
+    {
+      method: "PUT",
+      headers: {
+        Authorization: `Bearer ${key.trim()}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        business_name: businessName,
+        settlement_bank: settlementBank,
+        account_number: accountNumber,
+        percentage_charge: percentageCharge,
+      }),
+      signal: AbortSignal.timeout(10_000),
+    }
+  );
+
+  return res.json();
+}
+
+/**
+ * List all commercial and microfinance banks supported in Nigeria,
+ * ensuring popular Nigerian banks and fintechs are always included.
  */
 export async function listPaystackBanks(
   country = "nigeria",
   secretKey?: string | null
 ): Promise<{ status: boolean; banks: { name: string; code: string }[] }> {
   const key = getEffectivePaystackSecretKey(secretKey);
+  const seenCodes = new Set<string>();
+  const uniqueBanks: { name: string; code: string }[] = [];
+
+  const pushBank = (name: string, code: string) => {
+    const cleanCode = code.trim();
+    const cleanName = name.trim();
+    if (cleanCode && cleanName && !seenCodes.has(cleanCode)) {
+      seenCodes.add(cleanCode);
+      uniqueBanks.push({ name: cleanName, code: cleanCode });
+    }
+  };
+
+  // Seed popular banks/fintechs first when listing Nigeria so they are always reachable
+  if (country.toLowerCase() === "nigeria") {
+    for (const popular of POPULAR_NIGERIAN_BANKS) {
+      pushBank(popular.name, popular.code);
+    }
+  }
 
   if (key) {
     try {
-      const res = await fetch(`https://api.paystack.co/bank?country=${encodeURIComponent(country)}&perPage=100`, {
+      const res = await fetch(`https://api.paystack.co/bank?country=${encodeURIComponent(country)}&perPage=200`, {
         headers: {
           Authorization: `Bearer ${key.trim()}`,
         },
@@ -275,14 +375,8 @@ export async function listPaystackBanks(
 
       const data = await res.json();
       if (data.status && Array.isArray(data.data) && data.data.length > 0) {
-        const seenCodes = new Set<string>();
-        const uniqueBanks: { name: string; code: string }[] = [];
         for (const b of data.data) {
-          const code = String(b.code || "").trim();
-          if (code && !seenCodes.has(code)) {
-            seenCodes.add(code);
-            uniqueBanks.push({ name: String(b.name || "").trim(), code });
-          }
+          pushBank(String(b.name || ""), String(b.code || ""));
         }
         return {
           status: true,
@@ -295,7 +389,7 @@ export async function listPaystackBanks(
   }
 
   // Graceful fallback to curated popular banks
-  return { status: true, banks: POPULAR_NIGERIAN_BANKS };
+  return { status: true, banks: uniqueBanks.length > 0 ? uniqueBanks : POPULAR_NIGERIAN_BANKS };
 }
 
 /**

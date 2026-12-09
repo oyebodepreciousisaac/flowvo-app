@@ -280,13 +280,18 @@ export async function generateInvoicePaymentLink({
   };
   origin: string;
   callbackPath?: string;
-}): Promise<{ paymentLinkUrl: string | null; paymentReference: string | null }> {
+}): Promise<{ paymentLinkUrl: string | null; paymentReference: string | null; warning?: string }> {
   // If payment link is already generated, return it
   if (invoice.paymentLinkUrl) {
     return {
       paymentLinkUrl: invoice.paymentLinkUrl,
       paymentReference: invoice.paymentReference || null,
     };
+  }
+
+  // Respect explicit opt-out until payout bank or gateway keys are configured
+  if (business.paymentsEnabled === false) {
+    return { paymentLinkUrl: null, paymentReference: invoice.paymentReference || null };
   }
 
   const currency = (invoice.currency || "NGN").toUpperCase();
@@ -297,6 +302,7 @@ export async function generateInvoicePaymentLink({
   let paymentLinkUrl: string | null = null;
   let paymentReference = invoice.paymentReference || null;
   let gatewayPaymentId: string | null = null;
+  let warning: string | undefined;
 
   const defaultViewPath = getPublicInvoicePath(invoice);
   const safeOrigin = getCanonicalOrigin(origin);
@@ -332,8 +338,12 @@ export async function generateInvoicePaymentLink({
         if (initRes.status && initRes.data?.authorization_url) {
           paymentLinkUrl = initRes.data.authorization_url;
           paymentReference = ref;
+        } else {
+          warning = initRes.message || "Could not initialize Paystack checkout link.";
+          console.warn("Paystack link initialization rejected:", warning);
         }
       } catch (err) {
+        warning = err instanceof Error ? err.message : "Failed to connect to Paystack.";
         console.error("Failed to generate Paystack payment link:", err);
       }
     }
@@ -361,8 +371,12 @@ export async function generateInvoicePaymentLink({
         if (sessionRes.url) {
           paymentLinkUrl = sessionRes.url;
           gatewayPaymentId = sessionRes.id || null;
+        } else if (sessionRes.error?.message) {
+          warning = sessionRes.error.message;
+          console.warn("Stripe session creation rejected:", warning);
         }
       } catch (err) {
+        warning = err instanceof Error ? err.message : "Failed to connect to Stripe.";
         console.error("Failed to generate Stripe payment link:", err);
       }
     }
@@ -383,7 +397,7 @@ export async function generateInvoicePaymentLink({
     }
   }
 
-  return { paymentLinkUrl, paymentReference };
+  return { paymentLinkUrl, paymentReference, ...(warning ? { warning } : {}) };
 }
 
 /**
