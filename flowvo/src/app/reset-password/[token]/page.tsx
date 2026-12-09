@@ -2,13 +2,16 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { Input } from "@/components/ui/Input";
 import { Button } from "@/components/ui/Button";
 import { SettlevoLogo } from "@/components/brand/SettlevoLogo";
 
-export default function ResetPasswordPage({ params }: { params: { token: string } }) {
+export default function ResetPasswordPage() {
   const router = useRouter();
+  const params = useParams<{ token?: string | string[] }>();
+  const rawToken = Array.isArray(params?.token) ? params.token[0] : params?.token;
+  const token = (rawToken || "").trim();
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -22,6 +25,10 @@ export default function ResetPasswordPage({ params }: { params: { token: string 
     setServerError(null);
 
     const fieldErrors: Record<string, string> = {};
+    if (!token) {
+      setServerError("Invalid reset link. Please request a new password reset link.");
+      return;
+    }
     if (password.length < 8) fieldErrors.password = "Password must be at least 8 characters";
     if (password !== confirmPassword) fieldErrors.confirmPassword = "Passwords do not match";
     if (Object.keys(fieldErrors).length > 0) {
@@ -34,7 +41,7 @@ export default function ResetPasswordPage({ params }: { params: { token: string 
       const res = await fetch("/api/auth/reset-password", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ token: params.token, password, confirmPassword }),
+        body: JSON.stringify({ token, password, confirmPassword }),
       });
 
       const data = await res.json();

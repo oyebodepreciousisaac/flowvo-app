@@ -51,8 +51,9 @@ export async function POST(request: NextRequest) {
 
     const resetUrl = `${getCanonicalOrigin(request.nextUrl.origin)}/reset-password/${token}`;
 
-    await sendEmail({
+    const emailResult = await sendEmail({
       to: email,
+      fromName: "Settlevo",
       subject: "Reset your Settlevo password",
       html: `
         <p>Hi,</p>
@@ -61,7 +62,17 @@ export async function POST(request: NextRequest) {
         <p>This link expires in 1 hour. If you didn't request this, you can ignore this email.</p>
         <p>— The Settlevo team</p>
       `,
+      text: `You requested a password reset for your Settlevo account. Open this link within 1 hour: ${resetUrl}`,
     });
+
+    if (!emailResult.success) {
+      console.error(
+        `[forgot-password] Reset email delivery failed for ${email}: ${emailResult.error || "Unknown error"}`
+      );
+      if (process.env.NODE_ENV === "development") {
+        console.warn(`[forgot-password DEV RESET LINK] ${email} -> ${resetUrl}`);
+      }
+    }
 
     return NextResponse.json({ ok: true });
   } catch (err) {

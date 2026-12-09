@@ -1,5 +1,4 @@
 import type { Metadata, Viewport } from "next";
-import Script from "next/script";
 import { LaunchSplash } from "@/components/pwa/LaunchSplash";
 import { PWARegister } from "@/components/pwa/PWARegister";
 import "./globals.css";
@@ -87,14 +86,13 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <meta name="mobile-web-app-capable" content="yes" />
         <meta name="apple-touch-fullscreen" content="yes" />
         <meta name="theme-color" content="#0D5C4E" />
-      </head>
-      <body>
-        {/* Theme & install prompt bootstrapper (runs before hydration so beforeinstallprompt is never missed) */}
-        <Script
+        {/* Theme & install prompt bootstrapper (runs in <head> before hydration so beforeinstallprompt is never missed) */}
+        <script
           id="settlevo-theme-anti-flash"
-          strategy="beforeInteractive"
           dangerouslySetInnerHTML={{ __html: themeScript }}
         />
+      </head>
+      <body>
         <LaunchSplash />
         <PWARegister />
         {children}

@@ -143,6 +143,12 @@ export async function POST(request: NextRequest) {
       subject: welcome.subject,
       html: welcome.html,
       text: welcome.text,
+    }).then((result) => {
+      if (!result.success) {
+        console.error(
+          `[register] Welcome email delivery failed for ${business.email}: ${result.error || "Unknown error"}`
+        );
+      }
     });
 
     return NextResponse.json({ ok: true, userId: user.id }, { status: 201 });

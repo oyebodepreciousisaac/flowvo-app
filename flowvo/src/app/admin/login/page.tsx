@@ -14,6 +14,7 @@ export default function AdminLoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [showRecoveryHelp, setShowRecoveryHelp] = useState(false);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -117,7 +118,44 @@ export default function AdminLoginPage() {
               <Lock className="w-4 h-4" />
               <span>Unlock Admin Console</span>
             </Button>
+
+            <div className="text-center pt-1">
+              <button
+                type="button"
+                onClick={() => setShowRecoveryHelp((prev) => !prev)}
+                className="text-xs font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-primary)] hover:underline cursor-pointer"
+              >
+                {showRecoveryHelp
+                  ? "Hide admin recovery options"
+                  : "Forgot admin username or password?"}
+              </button>
+            </div>
           </form>
+
+          {showRecoveryHelp && (
+            <div className="mt-4 pt-4 border-t border-[var(--color-border)] space-y-2.5 text-xs text-[var(--color-text-secondary)]">
+              <p className="font-semibold text-[var(--color-text)]">
+                Admin access is environment-protected for security:
+              </p>
+              <p>
+                <strong>Option 1 (Email Allowlist):</strong> Sign in via your regular Settlevo owner
+                account listed in <code className="font-mono">PLATFORM_ADMIN_EMAILS</code>, then
+                visit <code className="font-mono">/admin</code>.{" "}
+                <Link href="/forgot-password" className="text-[var(--color-primary)] font-semibold hover:underline">
+                  Reset workspace password →
+                </Link>
+              </p>
+              <p>
+                <strong>Option 2 (Rotate Env Credentials):</strong> Update{" "}
+                <code className="font-mono">PLATFORM_ADMIN_USERNAME</code> and{" "}
+                <code className="font-mono">PLATFORM_ADMIN_PASSWORD_HASH</code> in{" "}
+                <code className="font-mono">.env.local</code> / Vercel Env Vars using:
+              </p>
+              <pre className="p-2.5 rounded-lg bg-[var(--color-bg)] border border-[var(--color-border)] text-[10.5px] font-mono overflow-x-auto text-[var(--color-text)]">
+                {`node -e "require('bcryptjs').hash('NEW_PASSWORD',12).then(h=>console.log(Buffer.from(h).toString('base64')))"`}
+              </pre>
+            </div>
+          )}
         </div>
 
         <div className="flex items-center justify-center">

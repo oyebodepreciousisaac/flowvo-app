@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { NextRequest } from "next/server";
 import { parseBusinessBankDetails } from "@/lib/bank-details";
+import { sendEmail } from "@/lib/email";
 import { generateInvoicePaymentLink } from "@/lib/invoice-payment";
 import { getPaystackKeyMode, listPaystackBanks } from "@/lib/paystack";
 
@@ -126,5 +128,56 @@ describe("Launch Readiness — Paystack, Checklist Bank Parsing & Payment Link S
     expect(result.paymentLinkUrl).toBeNull();
     expect(result.warning).toBeDefined();
     expect(result.warning).toContain("does not exist");
+  });
+
+  it("scrubs legacy Flowvo EMAIL_FROM branding and returns explicit Resend error details when rejected", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("RESEND_API_KEY", "re_live_mock_key");
+    vi.stubEnv("EMAIL_FROM", "Flowvo <onboarding@resend.dev>");
+    vi.stubEnv("GMAIL_USER", "");
+    vi.stubEnv("GMAIL_APP_PASSWORD", "");
+    vi.stubEnv("SMTP_USER", "");
+    vi.stubEnv("SMTP_PASS", "");
+
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          message: "You can only send testing emails to your own email address",
+        }),
+        { status: 403, headers: { "Content-Type": "application/json" } }
+      )
+    );
+
+    const res = await sendEmail({
+      to: "waitlist@business.ng",
+      subject: "Reset your Settlevo password",
+      html: "<p>Reset link</p>",
+    });
+
+    expect(res.success).toBe(false);
+    expect(res.error).toContain("testing emails");
+    const sentBody = JSON.parse(String(fetchSpy.mock.calls[0]?.[1]?.body));
+    expect(sentBody.from).toBe("Settlevo <onboarding@resend.dev>");
+  });
+
+  it("rejects password reset cleanly when token is invalid or missing", async () => {
+    const { POST } = await import("@/app/api/auth/reset-password/route");
+    const res = await POST(
+      new NextRequest("http://localhost:3000/api/auth/reset-password", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: "http://localhost:3000",
+        },
+        body: JSON.stringify({
+          token: "nonexistent-reset-token-xyz",
+          password: "NewStrongPassword!123",
+          confirmPassword: "NewStrongPassword!123",
+        }),
+      })
+    );
+    expect(res.status).toBe(400);
+    const data = await res.json();
+    expect(data.error).toContain("invalid or has expired");
   });
 });

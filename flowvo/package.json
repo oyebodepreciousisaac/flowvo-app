@@ -11,6 +11,8 @@
     "test:watch": "vitest",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
+    "db:push": "prisma db push",
+    "db:local:up": "docker compose up -d && npx prisma db push",
     "postinstall": "prisma generate"
   },
   "dependencies": {

@@ -1,7 +1,7 @@
 # Settlevo — Automated Testing Suite & QA Test Matrix
 
 > **Testing Framework:** Vitest v2.1.9  
-> **Latest Full Verification Run (`cd flowvo && npm test`):** **21 Test Files Passing | 161 of 161 Automated Tests Passing**  
+> **Latest Full Verification Run (`cd flowvo && npm test`):** **21 Test Files Passing | 163 of 163 Automated Tests Passing**  
 > **Execution Duration:** ~184.30s (sequential files against live PostgreSQL for integration slices)
 
 ---
@@ -36,9 +36,9 @@
 | `platform-admin.test.ts` | Platform Owner Auth & Allowlist | 12 | **PASS** | Fail-closed email allowlist, base64/raw bcrypt verification, HMAC session tokens, `/admin` routes |
 | `growth-feedback.test.ts` | Feedback, Shake-to-Report & Admin Triage | 9 | **PASS** | Feedback auth/CSRF/isolation, shake reports, admin notes & `resolvedAt`, onboarding cron auth |
 | `invoice-print-and-format.test.ts` | Printable Invoice, Words & QR | 7 | **PASS** | `STL-` refs, doc type labels, URL/logo XSS guards, `formatAmountInWords`, offline QR SVG |
-| `launch-readiness.test.ts` | Paystack & Launch Safety | 5 | **PASS** | Live/test Paystack key mode, bank JSON vs notes parsing, Nigerian banks fallback, payment warnings |
+| `launch-readiness.test.ts` | Paystack, Email & Reset Safety | 7 | **PASS** | Live/test Paystack key mode, bank JSON vs notes parsing, Nigerian banks fallback, payment warnings, Resend error & Flowvo prefix scrubbing, password reset token rejection |
 | `live-status.test.ts` | Live Sync API | 1 | **PASS** | Workspace badge counts & fingerprint computation |
-| **TOTAL** | **21 Test Files** | **161** | **PASS** | **161 / 161 Passed (0 skipped, 0 failed)** |
+| **TOTAL** | **21 Test Files** | **163** | **PASS** | **163 / 163 Passed (0 skipped, 0 failed)** |
 
 ---
 
