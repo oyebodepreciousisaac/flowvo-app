@@ -7,6 +7,22 @@ import { formatAmount, getCurrencySymbol, SUPPORTED_CURRENCIES } from "@/lib/cur
 import type { ServicePreset } from "@/lib/business-presets";
 import { computeQuoteTotals } from "@/lib/quote-pricing";
 
+export interface RecentCustomerOption {
+  customerName: string;
+  customerEmail: string;
+}
+
+export interface DuplicateInvoicePrefill {
+  customerName: string;
+  customerEmail: string;
+  currency: string;
+  lineItems: Array<{ description: string; quantity: number; unitPricePence: number }>;
+  discountPence: number;
+  taxRateBps: number;
+  deliveryFeePence: number;
+  notes: string | null;
+}
+
 interface DirectInvoiceEditorProps {
   currency?: string;
   presets?: ServicePreset[];
@@ -16,6 +32,8 @@ interface DirectInvoiceEditorProps {
     email: string;
     serviceType?: string;
   } | null;
+  recentCustomers?: RecentCustomerOption[];
+  initialDuplicate?: DuplicateInvoicePrefill | null;
 }
 
 interface EditableLineItem {
@@ -43,30 +61,60 @@ export function DirectInvoiceEditor({
   currency = "NGN",
   presets = [],
   initialLead,
+  recentCustomers = [],
+  initialDuplicate = null,
 }: DirectInvoiceEditorProps) {
   const router = useRouter();
 
-  const [customerName, setCustomerName] = useState(initialLead?.customerName || "");
-  const [customerEmail, setCustomerEmail] = useState(initialLead?.email || "");
-  const [selectedCurrency, setSelectedCurrency] = useState(currency || "NGN");
+  const [customerName, setCustomerName] = useState(
+    initialDuplicate?.customerName || initialLead?.customerName || ""
+  );
+  const [customerEmail, setCustomerEmail] = useState(
+    initialDuplicate?.customerEmail || initialLead?.email || ""
+  );
+  const [selectedCurrency, setSelectedCurrency] = useState(
+    initialDuplicate?.currency || currency || "NGN"
+  );
   const [dueDays, setDueDays] = useState<number>(14);
   const currencySymbol = getCurrencySymbol(selectedCurrency);
 
-  const [items, setItems] = useState<EditableLineItem[]>([
-    {
-      id: "item-1",
-      description: initialLead?.serviceType || "",
-      quantity: 1,
-      unitPriceStr: "",
-      unitPricePence: 0,
-      lineTotalPence: 0,
-    },
-  ]);
+  const [items, setItems] = useState<EditableLineItem[]>(() => {
+    if (initialDuplicate && initialDuplicate.lineItems.length > 0) {
+      return initialDuplicate.lineItems.map((it, idx) => {
+        const qty = Math.max(0, Number(it.quantity || 1));
+        const unitPence = Math.max(0, Math.round(Number(it.unitPricePence || 0)));
+        return {
+          id: `dup-item-${idx + 1}`,
+          description: it.description,
+          quantity: qty,
+          unitPriceStr: formatMinorInput(unitPence),
+          unitPricePence: unitPence,
+          lineTotalPence: Math.round(qty * unitPence),
+        };
+      });
+    }
+    return [
+      {
+        id: "item-1",
+        description: initialLead?.serviceType || "",
+        quantity: 1,
+        unitPriceStr: "",
+        unitPricePence: 0,
+        lineTotalPence: 0,
+      },
+    ];
+  });
 
-  const [discountStr, setDiscountStr] = useState("");
-  const [taxPercentStr, setTaxPercentStr] = useState("");
-  const [deliveryStr, setDeliveryStr] = useState("");
-  const [notes, setNotes] = useState("");
+  const [discountStr, setDiscountStr] = useState(
+    initialDuplicate?.discountPence ? formatMinorInput(initialDuplicate.discountPence) : ""
+  );
+  const [taxPercentStr, setTaxPercentStr] = useState(
+    initialDuplicate?.taxRateBps ? (initialDuplicate.taxRateBps / 100).toString() : ""
+  );
+  const [deliveryStr, setDeliveryStr] = useState(
+    initialDuplicate?.deliveryFeePence ? formatMinorInput(initialDuplicate.deliveryFeePence) : ""
+  );
+  const [notes, setNotes] = useState(initialDuplicate?.notes || "");
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -226,9 +274,34 @@ export function DirectInvoiceEditor({
 
       {/* Customer & Terms */}
       <div className="bg-[var(--color-surface)] border border-[var(--color-border)] rounded-[var(--radius-lg)] p-4 sm:p-5 shadow-[var(--shadow-card)] space-y-4">
-        <h2 className="text-xs uppercase font-semibold tracking-wider text-[var(--color-text-muted)]">
-          Customer &amp; Payment Terms
-        </h2>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <h2 className="text-xs uppercase font-semibold tracking-wider text-[var(--color-text-muted)]">
+            Customer &amp; Payment Terms
+          </h2>
+          {recentCustomers.length > 0 && (
+            <select
+              aria-label="Fill from repeat customer"
+              defaultValue=""
+              onChange={(e) => {
+                const idx = Number(e.target.value);
+                const chosen = recentCustomers[idx];
+                if (chosen) {
+                  setCustomerName(chosen.customerName);
+                  setCustomerEmail(chosen.customerEmail);
+                }
+              }}
+              className="h-9 px-2.5 text-xs font-medium rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface-muted)] text-[var(--color-text)] max-w-full sm:max-w-[240px]"
+            >
+              <option value="">Repeat customer quick-fill…</option>
+              {recentCustomers.map((c, idx) => (
+                <option key={`${c.customerName}-${idx}`} value={idx}>
+                  {c.customerName}
+                  {c.customerEmail ? ` (${c.customerEmail})` : ""}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label className="block text-xs font-semibold text-[var(--color-text-secondary)] uppercase mb-1">

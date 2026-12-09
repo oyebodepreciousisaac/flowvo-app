@@ -161,11 +161,11 @@ export default async function PublicInvoiceViewPage({ params, searchParams }: Pa
   const bankDetails = parseBusinessBankDetails(invoice.business);
 
   return (
-    <div className="min-h-screen bg-[var(--color-bg)] py-8 md:py-14 px-4 sm:px-6 lg:px-8 text-[var(--color-text)]">
-      <div className="max-w-[780px] w-full mx-auto space-y-5">
+    <div className="min-h-screen bg-[var(--color-bg)] py-4 sm:py-8 md:py-12 px-3 sm:px-6 lg:px-8 text-[var(--color-text)]">
+      <div className="max-w-[780px] w-full mx-auto space-y-3.5 sm:space-y-5">
         {/* Top Floating Helper Actions */}
-        <div className="flex items-center justify-between text-xs text-[var(--color-text-secondary)]">
-          <div className="flex items-center gap-2 flex-wrap">
+        <div className="flex items-center justify-between gap-2 text-xs text-[var(--color-text-secondary)]">
+          <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap min-w-0">
             <span className="font-semibold text-[var(--color-primary)]">Official {docLabel}</span>
             <span>•</span>
             <span className="font-mono font-semibold text-[var(--color-text)]">
@@ -187,17 +187,47 @@ export default async function PublicInvoiceViewPage({ params, searchParams }: Pa
             href={getPublicInvoicePrintPath(invoice)}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] hover:bg-[var(--color-surface-muted)] text-[var(--color-text)] font-medium transition-colors shadow-2xs shrink-0"
+            className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] hover:bg-[var(--color-surface-muted)] text-[var(--color-text)] font-medium transition-colors shadow-2xs shrink-0"
           >
             <Printer className="w-3.5 h-3.5 text-[var(--color-text-secondary)]" />
-            <span>{isPaid ? "Print Receipt / PDF" : "Print / PDF"}</span>
+            <span className="sm:hidden">{isPaid ? "Receipt PDF" : "PDF"}</span>
+            <span className="hidden sm:inline">{isPaid ? "Print Receipt / PDF" : "Print / PDF"}</span>
           </Link>
         </div>
+
+        {/* Immediate Paid Receipt Confirmation Strip on Top (essential for mobile receipts) */}
+        {isPaid && (
+          <div className="rounded-[var(--radius-lg)] border border-emerald-400/70 bg-emerald-50/90 dark:bg-emerald-950/35 px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs">
+            <div className="flex items-start sm:items-center gap-2.5 min-w-0">
+              <div className="w-9 h-9 rounded-full bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
+                <CheckCircle2 className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs sm:text-sm font-extrabold text-emerald-950 dark:text-emerald-100">
+                  Paid in Full · {totalFormatted}
+                </p>
+                <p className="text-[11px] text-emerald-800 dark:text-emerald-300 truncate">
+                  {paidAtFormatted ? `Confirmed ${paidAtFormatted}` : "Payment verified"}
+                  {displayPaymentRef ? ` · Ref: ${displayPaymentRef}` : ""}
+                </p>
+              </div>
+            </div>
+            <Link
+              href={getPublicInvoicePrintPath(invoice)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-[var(--radius-md)] bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition-colors shrink-0"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              <span>Download PDF Receipt</span>
+            </Link>
+          </div>
+        )}
 
         {/* Main Document Body */}
         <div className="bg-[var(--color-surface)] border border-[var(--color-border)] rounded-[var(--radius-lg)] shadow-[var(--shadow-raised)] overflow-hidden">
           <div className="h-1.5 bg-[var(--color-primary)] w-full" />
-          <div className="p-6 md:p-10 space-y-8">
+          <div className="p-4 sm:p-6 md:p-9 space-y-5 sm:space-y-7">
           {/* Business & Invoice Header */}
           <div className="flex flex-col sm:flex-row justify-between items-start gap-6 pb-6 border-b border-[var(--color-border)]">
             <div className="space-y-3">

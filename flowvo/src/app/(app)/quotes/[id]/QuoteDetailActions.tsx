@@ -454,6 +454,14 @@ export function QuoteDetailActions({
         </div>
       </div>
 
+      {currentStatus === "SENT" && (
+        <p className="text-[11px] text-[var(--color-text-muted)] leading-snug">
+          <strong className="text-[var(--color-text-secondary)]">Next step:</strong> When{" "}
+          {customerName} taps <em>Accept</em> on their link (or you tap <em>Mark accepted</em>),
+          Settlevo creates the job and prepares the invoice automatically.
+        </p>
+      )}
+
       {currentStatus === "SENT" && followUpSentAt && (
         <p className="text-[11px] text-[var(--color-text-muted)]">
           Follow-up last recorded on{" "}

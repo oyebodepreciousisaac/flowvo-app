@@ -16,6 +16,7 @@ import {
   Eye,
   Coins,
   MoreHorizontal,
+  Repeat2,
 } from "lucide-react";
 import { buildInvoiceWhatsAppUrl, buildInvoicePaymentReminderWhatsAppUrl } from "@/lib/whatsapp";
 import { SUPPORTED_CURRENCIES, convertCurrency, formatAmount } from "@/lib/currency";
@@ -333,15 +334,24 @@ export function InvoiceDetailActions({
         )}
 
         {currentStatus === "PAID" && (
-          <Link
-            href={`/invoices/${invoiceId}/print`}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center justify-center gap-2 px-4 h-10 bg-[var(--color-primary)] hover:bg-[var(--color-primary-hover)] text-white text-xs font-semibold rounded-[var(--radius-md)] transition-colors shadow-sm"
-          >
-            <Printer className="w-3.5 h-3.5" />
-            <span>Download Receipt (PDF)</span>
-          </Link>
+          <>
+            <Link
+              href={`/invoices/${invoiceId}/print`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center justify-center gap-2 px-4 h-10 bg-[var(--color-primary)] hover:bg-[var(--color-primary-hover)] text-white text-xs font-semibold rounded-[var(--radius-md)] transition-colors shadow-sm"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              <span>Download Receipt (PDF)</span>
+            </Link>
+            <Link
+              href={`/invoices/new?duplicate=${invoiceId}`}
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 h-10 border border-[var(--color-border)] bg-[var(--color-surface)] hover:bg-[var(--color-surface-muted)] text-[var(--color-text)] text-xs font-semibold rounded-[var(--radius-md)] transition-colors"
+            >
+              <Repeat2 className="w-3.5 h-3.5 text-[var(--color-primary)]" />
+              <span>Bill Again</span>
+            </Link>
+          </>
         )}
 
         {/* Primary WhatsApp Channel */}
@@ -428,6 +438,15 @@ export function InvoiceDetailActions({
                 <span>Print / PDF</span>
               </Link>
 
+              <Link
+                href={`/invoices/new?duplicate=${invoiceId}`}
+                onClick={() => setShowMoreMenu(false)}
+                className="w-full flex items-center gap-2 px-3.5 py-2.5 text-left text-[var(--color-text)] hover:bg-[var(--color-surface-muted)]"
+              >
+                <Repeat2 className="w-3.5 h-3.5 text-[var(--color-text-muted)]" />
+                <span>Duplicate / Bill again</span>
+              </Link>
+
               {whatsappUrl && currentStatus !== "DRAFT" && (
                 <a
                   href={whatsappUrl}
@@ -485,6 +504,15 @@ export function InvoiceDetailActions({
           )}
         </div>
       </div>
+
+      {(currentStatus === "SENT" || currentStatus === "OVERDUE") && (
+        <p className="text-[11px] text-[var(--color-text-muted)] leading-snug">
+          <strong className="text-[var(--color-text-secondary)]">Next step:</strong> Share the
+          customer link via WhatsApp or wait for online checkout — Settlevo marks this{" "}
+          <span className="font-semibold text-[var(--color-primary)]">Paid</span> automatically or
+          tap <em>Mark as paid</em> if they transferred directly to your bank.
+        </p>
+      )}
 
       {/* Modal: Review & Send Confirmation */}
       {showSendModal && (

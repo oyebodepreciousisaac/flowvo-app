@@ -164,7 +164,7 @@ export function CustomerInvoicePaymentCard({
   return (
     <div className="rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-[var(--shadow-card)] overflow-hidden">
       {/* Top Header Bar */}
-      <div className="px-6 py-4 bg-[var(--color-surface-muted)] border-b border-[var(--color-border)] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+      <div className="px-4 sm:px-6 py-3.5 sm:py-4 bg-[var(--color-surface-muted)] border-b border-[var(--color-border)] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <span className="text-[11px] uppercase tracking-wider font-bold text-[var(--color-text-muted)]">
             Total Amount Due
@@ -175,12 +175,12 @@ export function CustomerInvoicePaymentCard({
         </div>
 
         {/* Tab selection if both online and manual bank exist */}
-        <div className="flex items-center bg-[var(--color-surface)] p-1 rounded-[var(--radius-md)] border border-[var(--color-border)]">
+        <div className="grid grid-cols-2 sm:inline-flex items-center bg-[var(--color-surface)] p-1 rounded-[var(--radius-md)] border border-[var(--color-border)] w-full sm:w-auto">
           {paymentLinkUrl && (
             <button
               type="button"
               onClick={() => setActiveTab("card")}
-              className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-[var(--radius-sm)] transition-colors cursor-pointer ${
+              className={`flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 text-xs font-semibold rounded-[var(--radius-sm)] transition-colors cursor-pointer ${
                 activeTab === "card"
                   ? "bg-[var(--color-primary)] text-white shadow-xs"
                   : "text-[var(--color-text-secondary)] hover:text-[var(--color-text)]"
@@ -194,7 +194,9 @@ export function CustomerInvoicePaymentCard({
           <button
             type="button"
             onClick={() => setActiveTab("bank")}
-            className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-[var(--radius-sm)] transition-colors cursor-pointer ${
+            className={`flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 text-xs font-semibold rounded-[var(--radius-sm)] transition-colors cursor-pointer ${
+              !paymentLinkUrl ? "col-span-2" : ""
+            } ${
               activeTab === "bank"
                 ? "bg-[var(--color-primary)] text-white shadow-xs"
                 : "text-[var(--color-text-secondary)] hover:text-[var(--color-text)]"
@@ -206,7 +208,7 @@ export function CustomerInvoicePaymentCard({
         </div>
       </div>
 
-      <div className="p-6 space-y-6">
+      <div className="p-4 sm:p-6 space-y-5 sm:space-y-6">
         {/* Tab 1: Pay Online Securely */}
         {activeTab === "card" && paymentLinkUrl && (
           <div className="space-y-4">

@@ -306,9 +306,37 @@ export default async function PrintableInvoicePage({ params }: PageProps) {
             </div>
           </section>
 
-          {/* Itemized Breakdown Table */}
+          {/* Itemized Breakdown: Mobile Cards (screen only) + Executive A4 Table (sm+ & print) */}
           <section>
-            <div className="rounded-lg border border-gray-200 overflow-hidden">
+            <div className="sm:hidden print:hidden space-y-2">
+              <div className="px-3 py-1.5 rounded-md bg-[#102c24] text-white text-[10px] font-bold uppercase tracking-wider flex items-center justify-between">
+                <span>Itemized Breakdown</span>
+                <span>{lineItems.length} item{lineItems.length === 1 ? "" : "s"}</span>
+              </div>
+              {lineItems.map((item, idx) => (
+                <div
+                  key={item.id || idx}
+                  className="p-2.5 rounded-lg border border-gray-200 bg-[#f9fbfa] flex items-start justify-between gap-2.5 text-xs"
+                >
+                  <div className="min-w-0 space-y-0.5">
+                    <p className="font-semibold text-gray-950 break-words leading-snug">
+                      <span className="font-mono text-[10px] text-gray-400 mr-1.5">
+                        {String(idx + 1).padStart(2, "0")}.
+                      </span>
+                      {item.description}
+                    </p>
+                    <p className="font-mono text-[11px] text-gray-500">
+                      {item.quantity} × {formatAmount(item.unitPricePence, currency)}
+                    </p>
+                  </div>
+                  <div className="font-mono font-bold text-gray-950 whitespace-nowrap shrink-0">
+                    {formatAmount(item.lineTotalPence, currency)}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="hidden sm:block print:block rounded-lg border border-gray-200 overflow-hidden">
               <table className="w-full text-left border-collapse text-[11px]">
                 <thead>
                   <tr className="bg-[#102c24] text-white text-[9.5px] font-bold uppercase tracking-wider">

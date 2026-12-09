@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { parseBusinessBankDetails } from "@/lib/bank-details";
+import { buildCsvDocument, escapeCsvCell } from "@/lib/csv";
 import { sendEmail } from "@/lib/email";
 import { generateInvoicePaymentLink } from "@/lib/invoice-payment";
 import { getPaystackKeyMode, listPaystackBanks } from "@/lib/paystack";
@@ -179,5 +180,15 @@ describe("Launch Readiness — Paystack, Checklist Bank Parsing & Payment Link S
     expect(res.status).toBe(400);
     const data = await res.json();
     expect(data.error).toContain("invalid or has expired");
+  });
+
+  it("escapes CSV cells safely and neutralizes spreadsheet formula injection", () => {
+    expect(escapeCsvCell('=cmd|"calc"!A0')).toBe('"\'=cmd|""calc""!A0"');
+    expect(escapeCsvCell("+2348012345678")).toBe('"\'+2348012345678"');
+    expect(escapeCsvCell("@SUM(A1:A5)")).toBe('"\'@SUM(A1:A5)"');
+    expect(escapeCsvCell("Adaeze Solar Ltd")).toBe('"Adaeze Solar Ltd"');
+
+    const doc = buildCsvDocument(["Customer", "Total"], [["=1+1", "50000.00"]]);
+    expect(doc).toBe('"Customer","Total"\n"\'=1+1","50000.00"');
   });
 });

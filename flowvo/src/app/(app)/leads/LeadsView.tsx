@@ -3,6 +3,7 @@
 import React, { useState, useMemo } from "react";
 import Link from "next/link";
 import { StatusChip, type StatusType } from "@/components/ui/StatusChip";
+import { buildCsvDocument, triggerCsvDownload } from "@/lib/csv";
 import {
   Search,
   Filter,
@@ -15,6 +16,7 @@ import {
   SlidersHorizontal,
   CheckCircle2,
   FolderOpen,
+  Download,
 } from "lucide-react";
 
 export interface LeadItem {
@@ -79,6 +81,22 @@ export function LeadsView({ initialLeads }: LeadsViewProps) {
 
   const activeCategory = STATUS_CATEGORIES.find((c) => c.key === selectedStatus) || STATUS_CATEGORIES[0];
 
+  function handleExportLeadsCsv() {
+    const csv = buildCsvDocument(
+      ["Customer Name", "Phone", "Email", "Service", "Status", "Description", "Created Date"],
+      filteredLeads.map((lead) => [
+        lead.customerName,
+        lead.phone,
+        lead.email || "",
+        lead.serviceType,
+        lead.status,
+        lead.description,
+        new Date(lead.createdAt).toISOString().slice(0, 10),
+      ])
+    );
+    triggerCsvDownload(`settlevo-requests-${selectedStatus.toLowerCase()}.csv`, csv);
+  }
+
   return (
     <div className="space-y-5">
       {/* Search Bar & Filter Action Row */}
@@ -104,8 +122,19 @@ export function LeadsView({ initialLeads }: LeadsViewProps) {
           )}
         </div>
 
-        {/* Filter category button that opens category breakdown modal */}
+        {/* Filter category button & CSV export */}
         <div className="flex items-center gap-2 shrink-0">
+          {filteredLeads.length > 0 && (
+            <button
+              type="button"
+              onClick={handleExportLeadsCsv}
+              className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text)] hover:border-[var(--color-primary)] hover:text-[var(--color-primary)] transition-colors cursor-pointer shadow-2xs"
+              title="Export visible requests to CSV"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Export CSV</span>
+            </button>
+          )}
           <button
             onClick={() => setIsFilterModalOpen(true)}
             className="flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text)] hover:border-[var(--color-primary)] hover:text-[var(--color-primary)] transition-colors cursor-pointer shadow-2xs"

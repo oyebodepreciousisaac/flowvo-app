@@ -16,9 +16,9 @@ import {
   Briefcase,
   ArrowRight,
   Wallet,
-  Circle,
 } from "lucide-react";
 import { DashboardQuickActions } from "./DashboardQuickActions";
+import { SetupChecklistCard } from "@/components/dashboard/SetupChecklistCard";
 import { NewLeadModal } from "@/app/(app)/leads/NewLeadModal";
 import { MissingPhoneBanner } from "@/components/onboarding/MissingPhoneBanner";
 import { hasBusinessPhone } from "@/lib/phone";
@@ -247,145 +247,49 @@ export default async function DashboardPage() {
         <MissingPhoneBanner businessName={business?.name} />
       )}
 
-      {/* 3-Step Setup Checklist (auto-hides once finished) */}
+      {/* Compact Collapsible 3-Step Setup Checklist (auto-hides once finished) */}
       {showSetupChecklist && (
-        <div className="rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] p-4 sm:p-5 shadow-[var(--shadow-card)] space-y-3.5">
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <h2 className="text-sm font-bold text-[var(--color-text)]">
-                Finish setting up {business?.name || "your workspace"}
-              </h2>
-              <p className="text-xs text-[var(--color-text-secondary)]">
-                {setupCompletedCount} of 3 quick launch steps completed
-              </p>
-            </div>
-            <span className="text-xs font-mono font-bold px-2.5 py-1 rounded-full bg-[var(--color-primary-subtle)] text-[var(--color-primary)]">
-              {setupCompletedCount}/3
-            </span>
-          </div>
-
-          {/* Progress bar */}
-          <div className="h-1.5 w-full rounded-full bg-[var(--color-surface-muted)] overflow-hidden">
-            <div
-              className="h-full rounded-full bg-[var(--color-primary)] transition-all duration-300"
-              style={{ width: `${Math.max(8, setupProgressPct)}%` }}
-            />
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
-            <Link
-              href="/settings/payments"
-              className={`flex items-start justify-between gap-2.5 p-3.5 rounded-[var(--radius-md)] border text-xs transition-colors ${
-                hasPaymentSetup
-                  ? "border-emerald-200 dark:border-emerald-800/50 bg-[var(--color-success-bg)]/50 text-[var(--color-text-secondary)]"
-                  : "border-[var(--color-border)] hover:border-[var(--color-primary)] bg-[var(--color-bg)]"
-              }`}
-            >
-              <div className="flex items-start gap-2.5 min-w-0">
-                {hasPaymentSetup ? (
-                  <CheckCircle2 className="w-4 h-4 text-[var(--color-primary)] shrink-0 mt-0.5" />
-                ) : (
-                  <Circle className="w-4 h-4 text-[var(--color-text-muted)] shrink-0 mt-0.5" />
-                )}
-                <div className="min-w-0">
-                  <div className="font-semibold text-[var(--color-text)]">
-                    1. Link bank &amp; payouts
-                  </div>
-                  <div className="text-[11px] text-[var(--color-text-muted)] mt-0.5 leading-snug">
-                    {hasDirectPayouts
-                      ? "Direct Paystack bank payouts active"
-                      : hasCustomGateway
-                      ? "Online payment gateway active"
-                      : hasVerifiedBankAccount
-                      ? "Bank saved (activate Paystack for cards)"
-                      : "Add bank details for direct payouts"}
-                  </div>
-                </div>
-              </div>
-              <span
-                className={`text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 ${
-                  hasPaymentSetup
-                    ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200"
-                    : "bg-[var(--color-surface-muted)] text-[var(--color-text-muted)]"
-                }`}
-              >
-                {hasPaymentSetup ? "Done" : "Setup"}
-              </span>
-            </Link>
-
-            <Link
-              href="/settings/profile#logo"
-              className={`flex items-start justify-between gap-2.5 p-3.5 rounded-[var(--radius-md)] border text-xs transition-colors ${
-                hasBrandingSetup
-                  ? "border-emerald-200 dark:border-emerald-800/50 bg-[var(--color-success-bg)]/50 text-[var(--color-text-secondary)]"
-                  : "border-[var(--color-border)] hover:border-[var(--color-primary)] bg-[var(--color-bg)]"
-              }`}
-            >
-              <div className="flex items-start gap-2.5 min-w-0">
-                {hasBrandingSetup ? (
-                  <CheckCircle2 className="w-4 h-4 text-[var(--color-primary)] shrink-0 mt-0.5" />
-                ) : (
-                  <Circle className="w-4 h-4 text-[var(--color-text-muted)] shrink-0 mt-0.5" />
-                )}
-                <div className="min-w-0">
-                  <div className="font-semibold text-[var(--color-text)]">
-                    2. Add your business logo
-                  </div>
-                  <div className="text-[11px] text-[var(--color-text-muted)] mt-0.5 leading-snug">
-                    {hasBrandingSetup
-                      ? "Logo live on quotes & invoices"
-                      : "Brand every invoice & receipt"}
-                  </div>
-                </div>
-              </div>
-              <span
-                className={`text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 ${
-                  hasBrandingSetup
-                    ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200"
-                    : "bg-[var(--color-surface-muted)] text-[var(--color-text-muted)]"
-                }`}
-              >
-                {hasBrandingSetup ? "Done" : "Upload"}
-              </span>
-            </Link>
-
-            <Link
-              href="/leads"
-              className={`flex items-start justify-between gap-2.5 p-3.5 rounded-[var(--radius-md)] border text-xs transition-colors ${
-                hasFirstWorkflow
-                  ? "border-emerald-200 dark:border-emerald-800/50 bg-[var(--color-success-bg)]/50 text-[var(--color-text-secondary)]"
-                  : "border-[var(--color-border)] hover:border-[var(--color-primary)] bg-[var(--color-bg)]"
-              }`}
-            >
-              <div className="flex items-start gap-2.5 min-w-0">
-                {hasFirstWorkflow ? (
-                  <CheckCircle2 className="w-4 h-4 text-[var(--color-primary)] shrink-0 mt-0.5" />
-                ) : (
-                  <Circle className="w-4 h-4 text-[var(--color-text-muted)] shrink-0 mt-0.5" />
-                )}
-                <div className="min-w-0">
-                  <div className="font-semibold text-[var(--color-text)]">
-                    3. Log or receive a request
-                  </div>
-                  <div className="text-[11px] text-[var(--color-text-muted)] mt-0.5 leading-snug">
-                    {hasFirstWorkflow
-                      ? "First customer flow active"
-                      : "Add a walk-in or share link"}
-                  </div>
-                </div>
-              </div>
-              <span
-                className={`text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 ${
-                  hasFirstWorkflow
-                    ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200"
-                    : "bg-[var(--color-surface-muted)] text-[var(--color-text-muted)]"
-                }`}
-              >
-                {hasFirstWorkflow ? "Done" : "Start"}
-              </span>
-            </Link>
-          </div>
-        </div>
+        <SetupChecklistCard
+          businessName={business?.name || "your workspace"}
+          completedCount={setupCompletedCount}
+          progressPct={setupProgressPct}
+          steps={[
+            {
+              id: "payouts",
+              label: "1. Link bank & payouts",
+              detail: hasDirectPayouts
+                ? "Direct Paystack bank payouts active"
+                : hasCustomGateway
+                ? "Online payment gateway active"
+                : hasVerifiedBankAccount
+                ? "Bank saved (activate Paystack for cards)"
+                : "Add bank details for direct payouts",
+              href: "/settings/payments",
+              done: hasPaymentSetup,
+              actionLabel: hasPaymentSetup ? "Done" : "Setup",
+            },
+            {
+              id: "branding",
+              label: "2. Add your business logo",
+              detail: hasBrandingSetup
+                ? "Logo live on quotes & invoices"
+                : "Brand every invoice & receipt",
+              href: "/settings/profile#logo",
+              done: hasBrandingSetup,
+              actionLabel: hasBrandingSetup ? "Done" : "Upload",
+            },
+            {
+              id: "workflow",
+              label: "3. Log or receive a request",
+              detail: hasFirstWorkflow
+                ? "First customer flow active"
+                : "Add a walk-in or share link",
+              href: "/leads",
+              done: hasFirstWorkflow,
+              actionLabel: hasFirstWorkflow ? "Done" : "Start",
+            },
+          ]}
+        />
       )}
 
       {/* Money-First KPI Strip */}
