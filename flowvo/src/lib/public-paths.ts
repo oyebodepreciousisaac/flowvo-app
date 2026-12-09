@@ -10,6 +10,8 @@ export const PUBLIC_PATHS = [
   "/admin/login",
   "/register",
   "/forgot-password",
+  "/privacy",
+  "/terms",
   "/manifest.json",
   "/sw.js",
   "/offline.html",

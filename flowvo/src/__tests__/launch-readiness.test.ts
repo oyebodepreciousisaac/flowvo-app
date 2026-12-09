@@ -5,6 +5,7 @@ import { buildCsvDocument, escapeCsvCell } from "@/lib/csv";
 import { sendEmail } from "@/lib/email";
 import { generateInvoicePaymentLink } from "@/lib/invoice-payment";
 import { getPaystackKeyMode, listPaystackBanks } from "@/lib/paystack";
+import { isPublicPath } from "@/lib/public-paths";
 
 describe("Launch Readiness — Paystack, Checklist Bank Parsing & Payment Link Safety", () => {
   afterEach(() => {
@@ -190,5 +191,10 @@ describe("Launch Readiness — Paystack, Checklist Bank Parsing & Payment Link S
 
     const doc = buildCsvDocument(["Customer", "Total"], [["=1+1", "50000.00"]]);
     expect(doc).toBe('"Customer","Total"\n"\'=1+1","50000.00"');
+  });
+
+  it("allows unauthenticated public access to /privacy and /terms legal pages", () => {
+    expect(isPublicPath("/privacy")).toBe(true);
+    expect(isPublicPath("/terms")).toBe(true);
   });
 });

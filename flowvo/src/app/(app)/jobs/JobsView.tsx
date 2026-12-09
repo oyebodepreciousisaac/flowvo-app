@@ -4,6 +4,7 @@ import React, { useState, useMemo } from "react";
 import Link from "next/link";
 import { StatusChip, type StatusType } from "@/components/ui/StatusChip";
 import { formatAmount, convertCurrency } from "@/lib/currency";
+import { buildCsvDocument, triggerCsvDownload } from "@/lib/csv";
 import { JobCardAction } from "./JobCardAction";
 import {
   Search,
@@ -16,6 +17,7 @@ import {
   CheckCircle2,
   PlayCircle,
   FolderOpen,
+  Download,
 } from "lucide-react";
 
 export interface JobItemData {
@@ -104,6 +106,24 @@ export function JobsView({
 
   const activeCategory = jobCategories.find((c) => c.key === selectedStatus) || jobCategories[0];
 
+  function handleExportJobsCsv() {
+    const csv = buildCsvDocument(
+      ["Customer", "Phone", "Email", "Description", "Status", "Currency", "Amount", "Scheduled Date", "Created Date"],
+      filteredJobs.map((job) => [
+        job.customerName,
+        job.customerPhone || "",
+        job.customerEmail || "",
+        job.description,
+        job.status,
+        job.currency,
+        (job.amount / 100).toFixed(2),
+        job.scheduledDate ? new Date(job.scheduledDate).toISOString().slice(0, 10) : "",
+        new Date(job.createdAt).toISOString().slice(0, 10),
+      ])
+    );
+    triggerCsvDownload(`settlevo-work-${selectedStatus.toLowerCase()}.csv`, csv);
+  }
+
   return (
     <div className="space-y-5">
       {/* Search Bar & Categories Modal Trigger */}
@@ -129,6 +149,17 @@ export function JobsView({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          {filteredJobs.length > 0 && (
+            <button
+              type="button"
+              onClick={handleExportJobsCsv}
+              className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text)] hover:border-[var(--color-primary)] hover:text-[var(--color-primary)] transition-colors cursor-pointer shadow-2xs"
+              title="Export visible work items to CSV"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Export CSV</span>
+            </button>
+          )}
           <button
             onClick={() => setIsFilterModalOpen(true)}
             className="flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text)] hover:border-[var(--color-primary)] hover:text-[var(--color-primary)] transition-colors cursor-pointer shadow-2xs"

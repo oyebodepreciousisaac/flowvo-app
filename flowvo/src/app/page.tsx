@@ -56,16 +56,16 @@ export default async function HomePage() {
           <div className="max-w-2xl space-y-5">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[var(--color-primary-subtle)] text-[var(--color-primary)] text-xs font-semibold">
               <Smartphone className="w-3.5 h-3.5" />
-              <span>Built for phone &amp; desktop</span>
+              <span>Early Access · Founding Service Businesses</span>
             </div>
 
             <h1 className="text-3xl sm:text-5xl font-extrabold tracking-tight text-[var(--color-text)] leading-[1.12]">
-              From customer request to paid invoice — without the chaos.
+              From customer request to paid receipt — without WhatsApp chaos.
             </h1>
 
             <p className="text-base sm:text-lg text-[var(--color-text-secondary)] leading-relaxed">
-              Settlevo gives solo business owners one simple workspace to capture orders and requests,
-              send clear quotes, track work, collect bank transfers or online payments, and send invoices.
+              Built for solar installers, electricians, AC &amp; plumbing technicians, freelancers, and
+              custom-order pros. Send clear itemized quotes, track jobs, and collect verified bank or card payments on mobile.
             </p>
 
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-2">
@@ -168,8 +168,18 @@ export default async function HomePage() {
         </section>
       </main>
 
-      <footer className="border-t border-[var(--color-border)] py-6 px-4 text-center text-xs text-[var(--color-text-muted)]">
-        Settlevo — Order-to-Payment Operating System
+      <footer className="border-t border-[var(--color-border)] py-6 px-4 text-xs text-[var(--color-text-muted)]">
+        <div className="max-w-5xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2">
+          <span>Settlevo — Order-to-Payment Operating System</span>
+          <div className="flex items-center gap-4">
+            <Link href="/privacy" className="hover:text-[var(--color-text)] transition-colors">
+              Privacy Policy
+            </Link>
+            <Link href="/terms" className="hover:text-[var(--color-text)] transition-colors">
+              Terms of Service
+            </Link>
+          </div>
+        </div>
       </footer>
     </div>
   );
