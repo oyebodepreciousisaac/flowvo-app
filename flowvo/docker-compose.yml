@@ -1,10 +1,10 @@
 # Optional local PostgreSQL database for isolated localhost development.
 # Usage (from flowvo/):
 #   docker compose up -d
-# Then point DATABASE_URL and DIRECT_URL in flowvo/.env.local to:
-#   postgresql://settlevo:settlevo_local_dev@localhost:5432/settlevo_dev
+# Then point DATABASE_URL and DIRECT_URL in flowvo/.env and flowvo/.env.local to:
+#   postgresql://settlevo:settlevo_local_dev@localhost:5433/settlevo_dev
 # And push schema:
-#   npx prisma db push
+#   npm run db:push
 
 services:
   postgres:
@@ -16,7 +16,7 @@ services:
       POSTGRES_PASSWORD: settlevo_local_dev
       POSTGRES_DB: settlevo_dev
     ports:
-      - "5432:5432"
+      - "5433:5432"
     volumes:
       - settlevo_pg_data:/var/lib/postgresql/data
     healthcheck:
