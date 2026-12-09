@@ -160,10 +160,10 @@ export default async function PrintableInvoicePage({ params }: PageProps) {
         documentLabel={docLabel}
       />
 
-      {/* Single-Page A4 Executive Sheet */}
-      <main className="max-w-[794px] mx-auto my-4 print:my-0 print:max-w-none bg-white rounded-xl border border-gray-200 shadow-sm print:rounded-none print:border-0 print:shadow-none overflow-hidden">
+      {/* Single-Page Full-Height A4 Executive Sheet */}
+      <main className="max-w-[794px] mx-auto my-4 print:my-0 print:max-w-none bg-white rounded-xl border border-gray-200 shadow-sm print:rounded-none print:border-0 print:shadow-none overflow-hidden flex flex-col sm:min-h-[1045px] print:min-h-[279mm]">
         {/* Executive Brand Banner */}
-        <header className="bg-[#102c24] text-white px-6 py-4 print:px-5 print:py-3.5 border-b-[3px] border-[#22a089]">
+        <header className="shrink-0 bg-[#102c24] text-white px-4 sm:px-6 py-4 print:px-5 print:py-3.5 border-b-[3px] border-[#22a089]">
           <div className="flex flex-col sm:flex-row print:flex-row justify-between items-start gap-4">
             <div className="min-w-0 flex items-start gap-3">
               {safeLogoSrc ? (
@@ -245,7 +245,7 @@ export default async function PrintableInvoicePage({ params }: PageProps) {
           </div>
         </header>
 
-        <div className="px-6 py-3.5 print:px-5 print:py-3 space-y-3">
+        <div className="flex-1 flex flex-col px-4 py-3.5 sm:px-6 print:px-5 print:py-3 gap-3">
           {/* Structured Metadata Strip: Billed To | Timeline | Summary */}
           <section className="grid grid-cols-1 sm:grid-cols-3 print:grid-cols-3 gap-3 p-3 rounded-lg bg-[#f6f9f8] border border-[#dce7e3] print-avoid-break">
             <div className="min-w-0">
@@ -306,8 +306,8 @@ export default async function PrintableInvoicePage({ params }: PageProps) {
             </div>
           </section>
 
-          {/* Itemized Breakdown: Mobile Cards (screen only) + Executive A4 Table (sm+ & print) */}
-          <section>
+          {/* Itemized Breakdown: Mobile Cards (screen only) + Full-Height A4 Table (sm+ & print) */}
+          <section className="flex-1 flex flex-col min-h-0">
             <div className="sm:hidden print:hidden space-y-2">
               <div className="px-3 py-1.5 rounded-md bg-[#102c24] text-white text-[10px] font-bold uppercase tracking-wider flex items-center justify-between">
                 <span>Itemized Breakdown</span>
@@ -336,8 +336,8 @@ export default async function PrintableInvoicePage({ params }: PageProps) {
               ))}
             </div>
 
-            <div className="hidden sm:block print:block rounded-lg border border-gray-200 overflow-hidden">
-              <table className="w-full text-left border-collapse text-[11px]">
+            <div className="hidden sm:flex print:flex flex-1 flex-col justify-between rounded-lg border border-gray-200 overflow-hidden bg-white relative">
+              <table className="w-full text-left border-collapse text-[11px] relative z-10">
                 <thead>
                   <tr className="bg-[#102c24] text-white text-[9.5px] font-bold uppercase tracking-wider">
                     <th className="py-2 px-2.5 text-center w-8">#</th>
@@ -352,48 +352,68 @@ export default async function PrintableInvoicePage({ params }: PageProps) {
                     <tr key={item.id || idx} className="print-avoid-break even:bg-[#f9fbfa]">
                       <td
                         className={`${
-                          isCompactTable ? "py-1.5" : "py-2"
+                          isCompactTable ? "py-1.5" : "py-2.5"
                         } px-2.5 text-center font-mono text-[10px] text-gray-400`}
                       >
                         {String(idx + 1).padStart(2, "0")}
                       </td>
                       <td
                         className={`${
-                          isCompactTable ? "py-1.5" : "py-2"
+                          isCompactTable ? "py-1.5" : "py-2.5"
                         } pr-3 font-medium text-gray-900 break-words leading-snug`}
                       >
                         {item.description}
                       </td>
                       <td
                         className={`${
-                          isCompactTable ? "py-1.5" : "py-2"
+                          isCompactTable ? "py-1.5" : "py-2.5"
                         } px-2 text-center font-medium text-gray-700`}
                       >
                         {item.quantity}
                       </td>
                       <td
                         className={`${
-                          isCompactTable ? "py-1.5" : "py-2"
+                          isCompactTable ? "py-1.5" : "py-2.5"
                         } px-2.5 text-right font-mono text-gray-600 whitespace-nowrap`}
                       >
                         {formatAmount(item.unitPricePence, currency)}
                       </td>
                       <td
                         className={`${
-                          isCompactTable ? "py-1.5" : "py-2"
+                          isCompactTable ? "py-1.5" : "py-2.5"
                         } px-3 text-right font-mono font-bold text-gray-950 whitespace-nowrap`}
                       >
                         {formatAmount(item.lineTotalPence, currency)}
                       </td>
                     </tr>
                   ))}
+                  {/* Subtle ruled filler rows when few items so A4 ledger frame looks intentional */}
+                  {Array.from({ length: Math.max(0, 7 - lineItems.length) }).map((_, emptyIdx) => (
+                    <tr key={`filler-${emptyIdx}`} aria-hidden="true" className="h-7 bg-white">
+                      <td className="border-r border-gray-100/80">&nbsp;</td>
+                      <td className="border-r border-gray-100/80">&nbsp;</td>
+                      <td className="border-r border-gray-100/80">&nbsp;</td>
+                      <td className="border-r border-gray-100/80">&nbsp;</td>
+                      <td>&nbsp;</td>
+                    </tr>
+                  ))}
                 </tbody>
               </table>
+
+              <div className="mt-auto px-3 py-2 border-t border-gray-100 bg-[#fafcfb] flex items-center justify-between text-[9.5px] text-gray-400">
+                <span className="italic tracking-wide">— end of itemized breakdown —</span>
+                <span className="font-mono uppercase tracking-wider">
+                  {lineItems.length} line item{lineItems.length === 1 ? "" : "s"}
+                </span>
+              </div>
             </div>
-            <p className="text-center text-[9.5px] italic text-gray-400 tracking-wide mt-1">
+            <p className="sm:hidden print:hidden text-center text-[9.5px] italic text-gray-400 tracking-wide mt-1">
               — end of itemized breakdown —
             </p>
           </section>
+
+          {/* Bottom Anchored Executive Summary, Settlement, Signatory & Footer */}
+          <div className="mt-auto space-y-3 shrink-0">
 
           {/* Amount in Words + Notes (Left) & Totals Summary (Right) */}
           <section className="grid grid-cols-1 sm:grid-cols-[1fr_256px] print:grid-cols-[1fr_240px] gap-3 items-start print-avoid-break">
@@ -608,6 +628,7 @@ export default async function PrintableInvoicePage({ params }: PageProps) {
             </span>
             <span className="font-semibold text-gray-500">Powered by Settlevo</span>
           </footer>
+          </div>
         </div>
       </main>
     </div>

@@ -72,7 +72,7 @@ export function QuoteEditor({
   initialQuote,
 }: QuoteEditorProps) {
   const router = useRouter();
-  const isEditing = Boolean(initialQuote);
+  const isEditing = Boolean(initialQuote?.id);
 
   const [selectedCurrency, setSelectedCurrency] = useState(
     initialQuote?.currency || currency || "NGN"

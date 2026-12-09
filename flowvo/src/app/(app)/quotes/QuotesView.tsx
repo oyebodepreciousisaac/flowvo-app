@@ -4,6 +4,7 @@ import React, { useState, useMemo } from "react";
 import Link from "next/link";
 import { StatusChip, type StatusType } from "@/components/ui/StatusChip";
 import { formatAmount, convertCurrency } from "@/lib/currency";
+import { buildCsvDocument, triggerCsvDownload } from "@/lib/csv";
 import { buildQuoteFollowUpWhatsAppUrl } from "@/lib/whatsapp";
 import {
   Search,
@@ -19,6 +20,7 @@ import {
   XCircle,
   FolderOpen,
   MessageCircle,
+  Download,
 } from "lucide-react";
 
 export interface QuoteItemData {
@@ -110,6 +112,24 @@ export function QuotesView({
 
   const activeCategory = QUOTE_CATEGORIES.find((c) => c.key === selectedStatus) || QUOTE_CATEGORIES[0];
 
+  function handleExportQuotesCsv() {
+    const csv = buildCsvDocument(
+      ["Quote #", "Customer", "Email", "Phone", "Service", "Status", "Currency", "Total", "Created Date"],
+      filteredQuotes.map((q) => [
+        q.quoteNumber,
+        q.customerName,
+        q.customerEmail || "",
+        q.customerPhone || "",
+        q.lead?.serviceType || "",
+        q.status,
+        q.currency,
+        (q.total / 100).toFixed(2),
+        new Date(q.createdAt).toISOString().slice(0, 10),
+      ])
+    );
+    triggerCsvDownload(`settlevo-quotes-${selectedStatus.toLowerCase()}.csv`, csv);
+  }
+
   return (
     <div className="space-y-5">
       {/* Search Bar & Category Modal Trigger */}
@@ -135,6 +155,17 @@ export function QuotesView({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          {filteredQuotes.length > 0 && (
+            <button
+              type="button"
+              onClick={handleExportQuotesCsv}
+              className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text)] hover:border-[var(--color-primary)] hover:text-[var(--color-primary)] transition-colors cursor-pointer shadow-2xs"
+              title="Export visible quotes to CSV"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Export CSV</span>
+            </button>
+          )}
           <button
             onClick={() => setIsFilterModalOpen(true)}
             className="flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text)] hover:border-[var(--color-primary)] hover:text-[var(--color-primary)] transition-colors cursor-pointer shadow-2xs"

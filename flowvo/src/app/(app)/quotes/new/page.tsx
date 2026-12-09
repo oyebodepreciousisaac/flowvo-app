@@ -3,7 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getCurrentSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { QuoteEditor } from "./QuoteEditor";
+import { QuoteEditor, type InitialQuoteEditData } from "./QuoteEditor";
 import { normalizeBillingMode, parseServicePresets, type BillingMode } from "@/lib/business-presets";
 import { NewLeadModal } from "@/app/(app)/leads/NewLeadModal";
 import { ArrowLeft, UserCheck } from "lucide-react";
@@ -11,7 +11,7 @@ import { ArrowLeft, UserCheck } from "lucide-react";
 export const metadata: Metadata = { title: "New Quote — Settlevo" };
 
 interface PageProps {
-  searchParams: Promise<{ leadId?: string }>;
+  searchParams: Promise<{ leadId?: string; duplicate?: string }>;
 }
 
 export default async function NewQuotePage({ searchParams }: PageProps) {
@@ -20,14 +20,53 @@ export default async function NewQuotePage({ searchParams }: PageProps) {
     redirect("/login");
   }
 
-  const { leadId } = await searchParams;
+  const { leadId, duplicate } = await searchParams;
+  const businessId = session.user.businessId;
 
   let lead = null;
+  let duplicatedInitialQuote: InitialQuoteEditData | undefined = undefined;
+
+  if (duplicate) {
+    const dupQuote = await prisma.quote.findFirst({
+      where: { id: duplicate, businessId },
+      include: { lead: true },
+    });
+    if (dupQuote) {
+      lead = dupQuote.lead;
+      let parsedItems: InitialQuoteEditData["lineItems"] = [];
+      try {
+        const raw = JSON.parse(dupQuote.lineItems);
+        if (Array.isArray(raw)) {
+          parsedItems = raw.map((it, idx) => ({
+            id: String(it.id || `dup-${idx + 1}`),
+            description: String(it.description || ""),
+            quantity: Number(it.quantity || 1),
+            unitPricePence: Number(it.unitPricePence || 0),
+            lineTotalPence: Number(it.lineTotalPence || 0),
+          }));
+        }
+      } catch {
+        parsedItems = [];
+      }
+      duplicatedInitialQuote = {
+        id: "",
+        currency: dupQuote.currency,
+        lineItems: parsedItems,
+        discountPence: dupQuote.discountPence,
+        taxRateBps: dupQuote.taxRateBps,
+        deliveryFeePence: dupQuote.deliveryFeePence,
+        notes: dupQuote.notes,
+        billingMode: normalizeBillingMode(dupQuote.billingMode),
+        depositPercent: dupQuote.depositPercent,
+      };
+    }
+  }
+
   if (leadId) {
     lead = await prisma.lead.findFirst({
       where: {
         id: leadId,
-        businessId: session.user.businessId,
+        businessId,
       },
     });
   }
@@ -70,10 +109,12 @@ export default async function NewQuotePage({ searchParams }: PageProps) {
 
       <div>
         <h1 className="text-2xl font-bold tracking-tight text-[var(--color-text)]">
-          Create New Quote
+          {duplicatedInitialQuote ? "Duplicate Quote" : "Create New Quote"}
         </h1>
         <p className="mt-1 text-sm text-[var(--color-text-secondary)]">
-          Build an itemized quote using your saved catalog items, optional fees, and payment timing.
+          {duplicatedInitialQuote
+            ? "Pre-filled from your previous quote — adjust items or terms and save."
+            : "Build an itemized quote using your saved catalog items, optional fees, and payment timing."}
         </p>
       </div>
 
@@ -90,6 +131,7 @@ export default async function NewQuotePage({ searchParams }: PageProps) {
           presets={presets}
           defaultBillingMode={defaultBillingMode}
           defaultDepositPercent={business?.defaultDepositPercent}
+          initialQuote={duplicatedInitialQuote}
         />
       ) : (
         <div className="bg-[var(--color-surface)] border border-[var(--color-border)] rounded-[var(--radius-lg)] p-6 shadow-[var(--shadow-card)] space-y-4">

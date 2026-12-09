@@ -17,6 +17,7 @@ import {
   Pencil,
   Receipt,
   Mail,
+  Repeat2,
 } from "lucide-react";
 import {
   buildQuoteWhatsAppUrl,
@@ -406,6 +407,15 @@ export function QuoteDetailActions({
                 <ExternalLink className="w-3.5 h-3.5 text-[var(--color-text-muted)]" />
                 <span>Preview customer page</span>
               </a>
+
+              <Link
+                href={`/quotes/new?duplicate=${quoteId}`}
+                onClick={() => setShowMoreMenu(false)}
+                className="w-full flex items-center gap-2 px-3.5 py-2.5 text-left text-[var(--color-text)] hover:bg-[var(--color-surface-muted)]"
+              >
+                <Repeat2 className="w-3.5 h-3.5 text-[var(--color-text-muted)]" />
+                <span>Duplicate quote</span>
+              </Link>
 
               {currentStatus === "SENT" && trimmedEmail && (
                 <button
